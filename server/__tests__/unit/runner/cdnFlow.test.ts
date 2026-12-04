@@ -93,12 +93,24 @@ describe("runCdnFlow after onRequestHeaders writes", () => {
   });
 });
 
-describe("runCdnFlow and pseudo-headers", () => {
-  it("drops a fixture's :method / :path before the hooks (the edge has none)", async () => {
-    const r = marker("a");
-    const call: HookCall = { hook: "onRequestHeaders", request: { headers: { ":method": "OPTIONS", ":path": "/a", "x-a": "1" }, body: "" }, properties: {} };
-    const result = await runCdnFlow(host({ onRequestHeaders: r }), call, "http://fastedge-builtin.debug/a");
-    expect(Object.keys(result.hookResults.onRequestHeaders.input.request.headers).filter((n) => n.startsWith(":"))).toEqual([]);
-    expect(result.hookResults.onRequestHeaders.input.request.headers["x-a"]).toBe("1");
+describe("runCdnFlow with a declared origin", () => {
+  it("the origin gets the path and query after the writes (the later hooks' request.url has no query)", async () => {
+    const urls: string[] = [];
+    const r: FlowHookRunner = {
+      async callHook(c: HookCall): Promise<HookResult> {
+        const result = await marker("w").callHook(c);
+        return c.hook === "onRequestHeaders" ? { ...result, requestWrites: [["request.path", "/b"]] } : result;
+      },
+    };
+    const h: CdnFlowHost = {
+      ...host({ onRequestHeaders: r, onResponseHeaders: r }),
+      origin: async (req) => {
+        urls.push(req.url);
+        return { status: 200, statusText: "OK", headers: {}, body: "", contentType: "text/plain", isBase64: false };
+      },
+    };
+    const result = await runCdnFlow(h, call(), "https://client.example/a?q=1");
+    expect(urls).toEqual(["https://client.example/b?q=1"]);
+    expect(result.hookResults.onResponseHeaders.properties).toMatchObject({ "request.url": "https://client.example/b", "request.query": "q=1" });
   });
 });

@@ -23,8 +23,8 @@ import {
  * on the upstream server, which the test verifies received the correct
  * response for that hook.
  *
- * The upstream target is read from the incoming request's :authority and
- * :scheme pseudo-headers so the integration test can point it at a local
+ * The upstream target is read from the incoming request's x-authority and
+ * x-scheme headers (no hook sees pseudo-headers) so the integration test can point it at a local
  * test server without changing the binary.
  */
 class AllHooksRoot extends RootContext {
@@ -59,14 +59,14 @@ class AllHooksContext extends Context {
   }
 
   // Dispatches an http_call to the given path on the authority from the
-  // incoming request headers.  Falls back to the "host" header when
-  // ":authority" is absent (HTTP/1.1 callFullFlow context).
+  // incoming request headers (x-authority).  Falls back to the "host" header when
+  // it is absent.
   makeHttpCall(path: string): void {
-    let authority = stream_context.headers.request.get(":authority");
+    let authority = stream_context.headers.request.get("x-authority");
     if (authority === "") {
       authority = stream_context.headers.request.get("host");
     }
-    const scheme = stream_context.headers.request.get(":scheme");
+    const scheme = stream_context.headers.request.get("x-scheme");
 
     const headers = new Array<HeaderPair>();
     headers.push(makeHeaderPair(":authority", authority));

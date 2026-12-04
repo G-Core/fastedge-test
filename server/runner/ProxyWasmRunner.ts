@@ -413,7 +413,13 @@ export class ProxyWasmRunner implements IWasmRunner {
     // Always use Trace (0) to capture all logs - filtering is a UI concern
     this.hostFunctions.setLogLevel(0);
 
-    const requestHeaders = HeaderManager.normalize(call.request.headers ?? {});
+    // On the edge no hook sees a pseudo-header (:method, :path, :authority, :scheme): every read is
+    // NotFound (measured). Drop any the caller gave, whichever entry point it came through.
+    const givenHeaders = HeaderManager.normalize(call.request.headers ?? {});
+    const pseudo = Object.keys(givenHeaders).filter((name) => name.startsWith(":"));
+    const requestHeaders = pseudo.length
+      ? Object.fromEntries(Object.entries(givenHeaders).filter(([name]) => !name.startsWith(":")))
+      : givenHeaders;
     const responseHeaders = HeaderManager.normalize(
       call.response?.headers ?? {},
     );
@@ -465,6 +471,9 @@ export class ProxyWasmRunner implements IWasmRunner {
     vmConfig = ensureNullTerminated(vmConfig);
     pluginConfig = ensureNullTerminated(pluginConfig);
 
+    if (pseudo.length) {
+      this.logs.push({ level: 3, message: `[host] dropped ${pseudo.join(", ")}: no hook sees pseudo-headers on the edge (read request.method, request.path)` });
+    }
     this.hostFunctions.setLogs(this.logs);
     this.hostFunctions.setHeadersAndBodies(
       requestHeaders,

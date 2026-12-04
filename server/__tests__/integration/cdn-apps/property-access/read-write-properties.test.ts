@@ -34,6 +34,9 @@ describe('Read-Write Properties - Integration Tests', () => {
 
       assertPropertyWritable(result, 'request.path', '/new-path');
       expect(logsContain(result, 'Request Path: /test')).toBe(true);
+      // The caller's pseudo-headers never reach the hook (the edge has none).
+      expect(Object.keys(result.input.request.headers).filter((name) => name.startsWith(':'))).toEqual([]);
+      expect(logsContain(result, 'dropped :method, :path, :authority, :scheme')).toBe(true);
     });
   });
 

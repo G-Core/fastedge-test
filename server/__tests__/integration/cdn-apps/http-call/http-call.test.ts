@@ -60,10 +60,9 @@ describe('http_call - proxy_http_call support', () => {
         await runner.load(Buffer.from(wasmBinary));
 
         const result = await runner.callHook(createHookCall('onRequestHeaders', {
-          ':method': 'GET',
-          ':path': '/test',
-          ':authority': `127.0.0.1:${port}`,
-          ':scheme': 'http',
+          'x-path': '/test',
+          'x-authority': `127.0.0.1:${port}`,
+          'x-scheme': 'http',
         }));
 
         expect(result.returnCode).toBe(0);
@@ -81,8 +80,8 @@ describe('http_call - proxy_http_call support', () => {
 
         // Port 1 on loopback refuses the connection.
         const result = await runner.callHook(createHookCall('onRequestHeaders', {
-          ':authority': '127.0.0.1:1',
-          ':scheme': 'http',
+          'x-authority': '127.0.0.1:1',
+          'x-scheme': 'http',
         }));
 
         expect(logsContain(result, 'Response body: Some(<html>')).toBe(true);
