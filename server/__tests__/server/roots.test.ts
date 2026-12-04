@@ -79,4 +79,10 @@ describe("debugger server — app root and workspace root", () => {
     expect((await post("/api/config", { config: { request: { method: "GET", url: "https://example.com/", headers: {} } } })).status).toBe(200);
     expect(existsSync(join(server.appPath, ".fastedge-debug", "fastedge-config.test.json"))).toBe(true);
   });
+
+  it("a relative wasmPath (Load Config) is relative to the app root, not the server's folder", async () => {
+    // The server's working directory is this repo, outside the workspace (as in VS Code).
+    const load = await post("/api/load", { wasmPath: ".fastedge-debug/app.wasm" });
+    expect(load.status).toBe(200);
+  });
 });
