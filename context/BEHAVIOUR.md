@@ -442,8 +442,15 @@ them. Off unless `dotenv.enabled` is true. Config shape:
   upstream name, `:scheme` to `https`, `:path` to `/`, `:method` to `GET`.
 - The call's timeout is honoured. Redirects are not followed. A body is dropped for GET and HEAD.
   The [egress policy](#url-origins-real-fetch) applies; other hosts are allowed **[D7]**.
-- **Failure** (timeout, network, egress refusal): the callback gets `numHeaders = 0`,
-  `bodySize = 0`, and a `[host] http_call failed for <url>` Warn log is added to the app's logs.
+- **Response headers** end with `:status` (e.g. `"200"`), as on the edge.
+- **Failure:** a `[host] http_call failed for <url>` Warn log is added to the app's logs.
+  - A host that does not resolve or refuses the connection: the edge makes the call through nginx,
+    so the callback gets nginx's 502 page (150 bytes) with headers and `:status` `502`, never zero
+    headers (measured). The runner answers the same, with `server`, `date`, `content-type`,
+    `content-length` and `:status`; the edge also sends its own (`x-id`, `traceparent`, `cache`,
+    `connection`).
+  - A timeout or an egress refusal: `numHeaders = 0`, `bodySize = 0`. What the edge gives here is
+    not measured.
 - Request headers the app repeats are all sent; Node's `fetch` joins them onto one line
   (`, `, or `; ` for `cookie`).
 - The response headers keep duplicates (every `Set-Cookie`); they are read-only. Trailers:

@@ -28,6 +28,10 @@ import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { StoreCall } from "../stores/trace.js";
 import { cdnContext, contextProperties, withHeaders, type RequestContext } from "./requestContext.js";
+
+/** nginx's own 502 page (150 bytes), the body the edge gives an outbound call that cannot connect. */
+const NGINX_502_PAGE =
+  "<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n<center><h1>502 Bad Gateway</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n";
 import { BUILTIN_SHORTHAND, BUILTIN_URL, runCdnFlow } from "./cdnFlow.js";
 
 const textEncoder = new TextEncoder();
@@ -541,18 +545,35 @@ export class ProxyWasmRunner implements IWasmRunner {
         for (const cookie of resp.headers.getSetCookie()) {
           responseHeaders.push(['set-cookie', cookie]);
         }
+        // The edge lists :status last among the call-response headers.
+        responseHeaders.push([':status', String(resp.status)]);
         responseBody = new Uint8Array(await resp.arrayBuffer());
         this.logDebug(
           `http_call response: ${resp.status} ${resp.statusText} numHeaders=${responseHeaders.length} bodySize=${responseBody.byteLength}`,
         );
       } catch (err) {
-        // Timeout or network error → numHeaders = 0 (proxy-wasm contract for failed calls)
         const errMsg = `http_call failed for ${url}: ${String(err)}`;
         this.logDebug(errMsg);
         // Always surface fetch failures in the WASM-visible logs so developers can diagnose
         this.logs.push({ level: 3, message: `[host] ${errMsg}` });
-        responseHeaders = [];
-        responseBody = new Uint8Array(0);
+        const timedOut = err instanceof Error && err.name === 'TimeoutError';
+        const refused = err instanceof Error && err.message.startsWith('Egress blocked:');
+        if (timedOut || refused) {
+          // numHeaders = 0. What the edge answers here is not measured.
+          responseHeaders = [];
+          responseBody = new Uint8Array(0);
+        } else {
+          // The edge makes the call through nginx: a host that does not resolve or answer comes
+          // back as nginx's 502 page, with headers and :status (measured), never as zero headers.
+          responseBody = new TextEncoder().encode(NGINX_502_PAGE);
+          responseHeaders = [
+            ['server', 'nginx'],
+            ['date', new Date().toUTCString()],
+            ['content-type', 'text/html'],
+            ['content-length', String(responseBody.byteLength)],
+            [':status', '502'],
+          ];
+        }
       }
 
       const numHeaders = responseHeaders.length;

@@ -74,6 +74,22 @@ describe('http_call - proxy_http_call support', () => {
 
         await runner.cleanup();
       });
+
+      it('a call that cannot connect gets nginx\'s 502 page with headers, as on the edge', async () => {
+        const runner = createTestRunner();
+        await runner.load(await readFile(wasmPath));
+
+        // Port 1 on loopback refuses the connection.
+        const result = await runner.callHook(createHookCall('onRequestHeaders', {
+          ':authority': '127.0.0.1:1',
+          ':scheme': 'http',
+        }));
+
+        expect(logsContain(result, 'Response body: Some(<html>')).toBe(true);
+        expect(logsContain(result, '502 Bad Gateway')).toBe(true);
+
+        await runner.cleanup();
+      });
     });
   }
 });
