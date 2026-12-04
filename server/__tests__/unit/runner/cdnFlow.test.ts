@@ -92,3 +92,13 @@ describe("runCdnFlow after onRequestHeaders writes", () => {
     expect(JSON.parse(result.finalResponse.body).requestUrl).toBe("http://fastedge-builtin.debug/x");
   });
 });
+
+describe("runCdnFlow and pseudo-headers", () => {
+  it("drops a fixture's :method / :path before the hooks (the edge has none)", async () => {
+    const r = marker("a");
+    const call: HookCall = { hook: "onRequestHeaders", request: { headers: { ":method": "OPTIONS", ":path": "/a", "x-a": "1" }, body: "" }, properties: {} };
+    const result = await runCdnFlow(host({ onRequestHeaders: r }), call, "http://fastedge-builtin.debug/a");
+    expect(Object.keys(result.hookResults.onRequestHeaders.input.request.headers).filter((n) => n.startsWith(":"))).toEqual([]);
+    expect(result.hookResults.onRequestHeaders.input.request.headers["x-a"]).toBe("1");
+  });
+});

@@ -207,9 +207,9 @@ not added **[D19]**: set them by hand if an app reads them.
 
 ### Pseudo-headers
 
-- `runFlow` (test framework) adds `:method`, `:path`, `:authority`, `:scheme` to the request
-  headers, derived from the URL; explicit request headers win. The debugger, `runConfig` and resources
-  send only the headers given.
+- No hook sees `:method`, `:path`, `:authority` or `:scheme`: on the edge every read is `NotFound`
+  in all four hooks (measured). Every entry point drops a pseudo-header a fixture or caller gives,
+  before the hooks, and logs it. Apps read `request.method`, `request.path` etc. instead.
 - Pseudo-headers are stripped before any outgoing HTTP/1.1 call: the origin fetch, an HTTP-app
   origin and `proxy_http_call`.
 

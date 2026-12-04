@@ -109,6 +109,14 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
     host.log(`Auto-injected Host header: ${hostValue}`);
   }
 
+  // On the edge no hook sees a pseudo-header (:method, :path, :authority, :scheme): every read is
+  // NotFound (measured), so a fixture's are dropped before the hooks.
+  const pseudo = Object.keys(call.request.headers ?? {}).filter((name) => name.startsWith(":"));
+  if (pseudo.length) {
+    call.request.headers = Object.fromEntries(Object.entries(call.request.headers).filter(([name]) => !name.startsWith(":")));
+    host.log(`Dropped ${pseudo.join(", ")}: no hook sees pseudo-headers on the edge (read :method as request.method)`);
+  }
+
   const headers = call.request.headers || {};
   host.events?.emitRequestStarted(targetUrl, call.request.method ?? "GET", host.ownHeaders?.(headers) ?? headers, "system");
 

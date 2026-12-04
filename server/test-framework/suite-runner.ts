@@ -132,9 +132,8 @@ export async function runTestSuite(suite: TestSuite | ResourceTestSuite): Promis
 /**
  * Object-based wrapper around runner.callFullFlow().
  *
- * Automatically derives HTTP/2 pseudo-headers (:method, :path, :authority, :scheme)
- * from the url and method so callers don't need to set them manually.
- * Any pseudo-headers supplied in requestHeaders override the derived defaults.
+ * No hook sees pseudo-headers (:method, :path, …), as on the edge: read request.method,
+ * request.path etc. instead.
  *
  * All fields except url are optional with sensible defaults.
  */
@@ -151,24 +150,15 @@ export async function runFlow(
     origin,
   } = options;
 
-  // Normalise "built-in" shorthand so pseudo-header derivation works.
-  const resolvedUrl = url === BUILTIN_SHORTHAND ? BUILTIN_URL : url;
-  let pseudoDefaults: Record<string, string> = {};
   try {
-    const parsed = new URL(resolvedUrl);
-    pseudoDefaults = {
-      ":method": method,
-      ":path": parsed.pathname + parsed.search,
-      ":authority": parsed.host,
-      ":scheme": parsed.protocol.replace(":", ""),
-    };
+    new URL(url === BUILTIN_SHORTHAND ? BUILTIN_URL : url);
   } catch {
     throw new Error(
       `Invalid URL: "${url}". Use a full URL (e.g. "https://example.com/path") or "built-in" for the local responder.`,
     );
   }
 
-  const requestHeaders = { ...pseudoDefaults, ...(options.requestHeaders ?? {}) };
+  const requestHeaders = options.requestHeaders ?? {};
 
   const args = [url, method, requestHeaders, requestBody, properties, enforceProductionPropertyRules] as const;
   // The origin only when given: the six-argument call stays as it was.

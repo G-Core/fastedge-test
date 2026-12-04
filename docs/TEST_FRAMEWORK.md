@@ -156,7 +156,7 @@ interface SuiteResult {
 
 ### FlowOptions
 
-Object-based options for `runFlow()`. HTTP/2 pseudo-headers (`:method`, `:path`, `:authority`, `:scheme`) are derived from `url` and `method` automatically. Any pseudo-header supplied in `requestHeaders` overrides the derived default.
+Object-based options for `runFlow()`. As on the edge, no hook sees HTTP/2 pseudo-headers (`:method`, `:path`, `:authority`, `:scheme`); any in `requestHeaders` are dropped before the hooks. Apps read `request.method`, `request.path` etc. instead.
 
 ```typescript
 interface FlowOptions {
@@ -179,7 +179,7 @@ interface FlowOptions {
 | -------------------------------- | ------- | --------------------------------------------------------------------------- |
 | `url`                            | —       | Full URL including scheme and host, or `"built-in"` for the local responder |
 | `method`                         | `"GET"` | HTTP method                                                                 |
-| `requestHeaders`                 | `{}`    | Additional request headers; pseudo-headers here override derived values     |
+| `requestHeaders`                 | `{}`    | Request headers; pseudo-headers are dropped                                  |
 | `requestBody`                    | `""`    | Request body string                                                         |
 | `properties`                     | `{}`    | Proxy-wasm properties to inject                                             |
 | `enforceProductionPropertyRules` | `true`  | Deprecated and ignored: the production property rules always apply         |
@@ -451,7 +451,7 @@ Output format:
 function runFlow(runner: IWasmRunner, options: FlowOptions): Promise<FullFlowResult>
 ```
 
-Executes a complete request/response flow through the WASM filter. Object-based wrapper around the runner's low-level `callFullFlow` method — callers do not need to construct pseudo-headers manually. Throws if `url` is not a full URL and is not `"built-in"`. When `options.origin` is set, it is passed to the runner as the response source (see [FlowOptions](#flowoptions)).
+Executes a complete request/response flow through the WASM filter. Object-based wrapper around the runner's low-level `callFullFlow` method. Throws if `url` is not a full URL and is not `"built-in"`. When `options.origin` is set, it is passed to the runner as the response source (see [FlowOptions](#flowoptions)).
 
 The returned `FullFlowResult` has this shape:
 
@@ -1031,7 +1031,7 @@ mocks!.agent
 
 ### Pseudo-headers and the outbound fetch
 
-The runner strips HTTP/2 pseudo-headers (`:method`, `:path`, `:authority`, `:scheme`) from the outbound fetch before it leaves the process. WASM hooks still see them via `proxy_get_header_map_value` during hook execution; the HTTP/1.1 fetch that actually reaches the origin does not carry them. This mirrors production FastEdge behaviour and means `runFlow` — which derives and injects the pseudo-headers from `url` and `method` — composes with `mockOrigins()` out of the box: interceptors match on path and method only, exactly as undici expects.
+No hook sees HTTP/2 pseudo-headers (`:method`, `:path`, `:authority`, `:scheme`), as on the edge, and the outbound fetch never carries them, so `mockOrigins()` interceptors match on path and method as undici expects.
 
 ## CI Integration
 
