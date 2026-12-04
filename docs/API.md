@@ -1056,6 +1056,7 @@ type ResourceHookResult = HookResult & {
     bodyBase64: string;
   };
   customProperties?: string[]; // Custom properties later hooks of this request may read
+  requestWrites?: [string, string][]; // onRequestHeaders: request.url / host / path / query writes, in order (they reroute the request)
 };
 
 type ResourceHook = { app: string; result: ResourceHookResult };

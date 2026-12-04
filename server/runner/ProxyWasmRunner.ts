@@ -602,6 +602,7 @@ export class ProxyWasmRunner implements IWasmRunner {
     );
 
     const storeCalls = this.storeCalls();
+    const requestWrites = this.propertyResolver.getRequestWrites();
     const local = this.hostFunctions.getLocalResponse();
     return {
       returnCode,
@@ -610,6 +611,7 @@ export class ProxyWasmRunner implements IWasmRunner {
       output: outputState,
       properties: this.propertyResolver.getAllProperties(),
       ...(storeCalls ? { storeCalls } : {}),
+      ...(requestWrites.length ? { requestWrites } : {}),
       ...(local ? { localResponse: { statusCode: local.statusCode, statusText: local.statusText, headers: local.headers, bodyBase64: Buffer.from(local.body).toString("base64") } } : {}),
       customProperties: this.propertyAccessControl.readableCustomProperties(),
     };

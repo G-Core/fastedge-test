@@ -84,6 +84,8 @@ export type HookResult = {
   localResponse?: LocalResponse;
   /** Custom properties later hooks of this request may read (see `HookCall.customProperties`). */
   customProperties?: string[];
+  /** onRequestHeaders only: its request.url / host / path / query writes, in order. */
+  requestWrites?: [string, string][];
 };
 
 export enum ProxyStatus {

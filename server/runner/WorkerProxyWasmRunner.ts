@@ -32,6 +32,7 @@ import type { RequestContext } from "./requestContext.js";
 import type { HookCall, HookResult, FullFlowResult } from "./types.js";
 import type { FastEdgeConfig } from "../fastedge-host/index.js";
 import { embeddedSource } from "../embedded.js";
+import { originFetch } from "./cdnFlow.js";
 import { createBridge, serveBridge } from "./storesBridge.js";
 import { request, type RunnerStores } from "../stores/StoresManager.js";
 
@@ -117,7 +118,7 @@ export class WorkerProxyWasmRunner implements IWasmRunner {
     const controller = new AbortController();
     this.fetches.set(id, controller);
     try {
-      const response = await fetch(url, { ...init, signal: controller.signal });
+      const response = await originFetch(url, { ...init, signal: controller.signal });
       const body = await response.arrayBuffer();
       this.worker.postMessage(
         {

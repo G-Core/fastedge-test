@@ -69,7 +69,7 @@ export function confineTo(root: string, options: { allowedFolders?: boolean } = 
 export function originHandler(origin: Origin, host: Pick<CdnFlowHost, "log">): (request: OriginRequest) => Promise<OriginResponse> {
   if ("url" in origin) {
     if (isBuiltInUrl(origin.url)) {
-      return async (r) => builtInResponse(host, r.method, r.headers, r.body, r.properties, r.isBase64);
+      return async (r) => builtInResponse(host, r.method, r.headers, r.body, r.url, r.isBase64);
     }
     // As a CDN forwards it: the request's path and query, at the origin's host.
     return async (r) => {
@@ -79,7 +79,7 @@ export function originHandler(origin: Origin, host: Pick<CdnFlowHost, "log">): (
       url.pathname = forwarded.pathname;
       url.search = forwarded.search;
       const target = url.href;
-      return fetchOrigin(host, target, r.method, r.headers, r.body, { ...r.properties, "request.url": target }, r.isBase64);
+      return fetchOrigin(host, target, r.method, r.headers, r.body, r.properties, r.isBase64);
     };
   }
   const spec = origin.builtIn;

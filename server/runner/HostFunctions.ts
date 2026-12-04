@@ -4,6 +4,9 @@ import { MemoryManager } from "./MemoryManager";
 import { HeaderManager } from "./HeaderManager";
 import { PropertyResolver } from "./PropertyResolver";
 import { PropertyAccessControl, HookContext } from "./PropertyAccessControl";
+
+/** Writes nginx applies to the request in onRequestHeaders (the rest are ignored or refused). */
+const REQUEST_URL_WRITES = new Set(["request.url", "request.host", "request.path", "request.query"]);
 import {
   SecretStore,
   Dictionary,
@@ -359,6 +362,12 @@ export class HostFunctions {
             }
             this.logs.push({ level: LogLevel.Warn, message: denialMessage });
             return ProxyStatus.BadArgument;
+          }
+
+          if (currentHook === HookContext.OnRequestHeaders && REQUEST_URL_WRITES.has(path)) {
+            this.propertyResolver.recordRequestWrite(path, value);
+            this.logDebug(`set_property: ${path} = ${value} (applied to the request after onRequestHeaders)`);
+            return ProxyStatus.Ok;
           }
 
           // Register custom property if it's not a built-in property

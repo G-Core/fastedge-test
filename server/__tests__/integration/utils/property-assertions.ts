@@ -27,7 +27,8 @@ export function assertPropertyReadable(
 }
 
 /**
- * Assert that a property was successfully written to
+ * Assert that a request.url / host / path / query write in onRequestHeaders was accepted. As on the
+ * edge it changes the request, not what the hook reads back: it is on the result's requestWrites.
  */
 export function assertPropertyWritable(
   result: HookResult,
@@ -40,9 +41,7 @@ export function assertPropertyWritable(
   );
   expect(denialMsg, `Property ${propertyPath} should be writable but was denied`).toBeUndefined();
 
-  // Verify the new value was logged
-  const valueLog = result.logs.find((log: LogEntry) => log.message.includes(expectedValue));
-  expect(valueLog, `Property ${propertyPath} should contain new value "${expectedValue}"`).toBeDefined();
+  expect(result.requestWrites).toContainEqual([propertyPath, expectedValue]);
 }
 
 /**

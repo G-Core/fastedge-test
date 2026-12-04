@@ -31,7 +31,7 @@ const fetches = new Map<number, { resolve: (r: Response) => void; reject: (e: un
 let nextFetchId = 1;
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 
-globalThis.fetch = (input, init = {}) => {
+globalThis.fetch = Object.assign((input: string | URL | Request, init: RequestInit = {}) => {
   const { signal, ...rest } = init;
   const id = nextFetchId++;
   return new Promise<Response>((resolve, reject) => {
@@ -44,7 +44,7 @@ globalThis.fetch = (input, init = {}) => {
     }, { once: true });
     port.postMessage({ fetch: { id, url: String(input), init: rest } });
   });
-};
+}, { forwardsToParent: true }) as typeof fetch;
 
 type FetchReply = {
   id: number;

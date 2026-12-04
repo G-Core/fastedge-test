@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { runCdnFlow, type CdnFlowHost, type CdnHook, type FlowHookRunner } from "../../../runner/cdnFlow";
+import { applyRequestWrites, runCdnFlow, type CdnFlowHost, type CdnHook, type FlowHookRunner } from "../../../runner/cdnFlow";
 import type { HookCall, HookResult } from "../../../runner/types";
 
 /** A runner that echoes its call, adding x-<hook>: <name> to the request or response headers. */
@@ -48,5 +48,47 @@ describe("runCdnFlow", () => {
 
   it("without an error handler a trap propagates (single app)", async () => {
     await expect(runCdnFlow(host({ onRequestHeaders: trapping }), call(), "built-in")).rejects.toThrow("unreachable");
+  });
+});
+
+describe("applyRequestWrites (onRequestHeaders url / host / path / query writes, as nginx applies them)", () => {
+  const apply = (writes: [string, string][], from = "https://client.example/a?orig=1") => {
+    const { url, direct } = applyRequestWrites(new URL(from), writes);
+    return { url: url.href, direct };
+  };
+
+  it("path: keeps the query; a ? in it starts the new query", () => {
+    expect(apply([["request.path", "/p2"]])).toEqual({ url: "https://client.example/p2?orig=1", direct: false });
+    expect(apply([["request.path", "/p2?pq=1"]])).toEqual({ url: "https://client.example/p2?pq=1", direct: false });
+  });
+
+  it("query: replaces the query", () => {
+    expect(apply([["request.query", "q=1"]])).toEqual({ url: "https://client.example/a?q=1", direct: false });
+  });
+
+  it("url: an absolute URL replaces everything and goes direct; anything else is ignored", () => {
+    expect(apply([["request.url", "http://other.example/u?u=1"]])).toEqual({ url: "http://other.example/u?u=1", direct: true });
+    expect(apply([["request.url", "/u2?u=2"]])).toEqual({ url: "https://client.example/a?orig=1", direct: false });
+  });
+
+  it("host: http://<host>, path and query kept, direct; in order with the other writes", () => {
+    expect(apply([["request.host", "other.example"]])).toEqual({ url: "http://other.example/a?orig=1", direct: true });
+    expect(apply([["request.path", "/anything/h"], ["request.host", "https://other.example"]])).toEqual({ url: "https://other.example/anything/h?orig=1", direct: true });
+  });
+});
+
+describe("runCdnFlow after onRequestHeaders writes", () => {
+  const writing = (writes: [string, string][]): FlowHookRunner => ({
+    async callHook(call: HookCall): Promise<HookResult> {
+      const result = await marker("w").callHook(call);
+      return call.hook === "onRequestHeaders" ? { ...result, requestWrites: writes } : result;
+    },
+  });
+
+  it("a url write skips onRequestBody and the response hooks", async () => {
+    const r = writing([["request.url", "http://fastedge-builtin.debug/x"]]);
+    const result = await runCdnFlow(host({ onRequestHeaders: r, onRequestBody: r, onResponseHeaders: r, onResponseBody: r }), { hook: "onRequestHeaders", request: { headers: {}, body: "" }, properties: {} }, "https://client.example/a");
+    expect(Object.keys(result.hookResults)).toEqual(["onRequestHeaders"]);
+    expect(JSON.parse(result.finalResponse.body).requestUrl).toBe("http://fastedge-builtin.debug/x");
   });
 });

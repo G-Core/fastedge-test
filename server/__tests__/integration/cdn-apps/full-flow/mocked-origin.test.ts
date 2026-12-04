@@ -156,58 +156,47 @@ describe('Full-Flow with mocked origin', () => {
     mocks.assertAllCalled();
   }, 15000);
 
-  it('routes to request.url when WASM rewrites it (FastEdge production parity)', async () => {
-    // Production semantics: request.url is the sole routing source. WASM code
-    // (e.g. the geoRedirect example) rewrites request.url in onRequestHeaders
-    // to reroute the upstream fetch. Here we seed the property directly via
-    // callFullFlow's `properties` argument — equivalent to what a WASM
-    // set_property call would produce in the property map.
+  const writeApp = async (name: 'validUrlWrite' | 'validPathWrite') => {
+    const runner = createTestRunner();
+    await runner.load(Buffer.from(await loadCdnAppWasm('properties', WASM_TEST_BINARIES.cdnApps.properties[name])));
+    return runner;
+  };
+
+  it('a request.url write sends the request there with the client\'s Host header (as nginx does)', async () => {
+    // valid-url-write sets request.url to https://example.com/new-url in onRequestHeaders.
     mocks = mockOrigins();
-    // Only the REWRITTEN URL is mocked. If the runner reconstructs the
-    // fetch target from path/host/scheme/query (the pre-fix behaviour), the
-    // real fetch to origin.example is unmocked and the test fails with a
-    // block. If the runner honours request.url, the fetch lands on the
-    // mocked rewrite target.
     mocks
-      .origin('https://rewritten.example')
-      .intercept({ path: '/new-target' })
+      .origin('https://example.com')
+      .intercept({ path: '/new-url', headers: { host: 'origin.example' } })
       .reply(200, 'via rewritten');
 
-    const result = await cdnRunner.callFullFlow(
-      'https://origin.example/original',
-      'GET',
-      {},
-      '',
-      { 'request.url': 'https://rewritten.example/new-target' },
-      true,
-    );
+    const result = await (await writeApp('validUrlWrite')).callFullFlow('https://origin.example/original', 'GET', {}, '', {}, true);
 
     expect(result.finalResponse.status).toBe(200);
     expect(result.finalResponse.body).toBe('via rewritten');
+    // nginx sends it on itself: the later hooks do not run.
+    expect(Object.keys(result.hookResults)).toEqual(['onRequestHeaders']);
     mocks.assertAllCalled();
   }, 15000);
 
-  it('silently drops request.path writes — routing stays on the original URL (FastEdge parity)', async () => {
-    // Production behaviour: set_property("request.path", ...) returns Ok but
-    // the fetch target is not affected. Only request.url controls routing.
-    // Seed a request.path rewrite and confirm the original URL is still hit.
+  it('a request.path write changes the path and keeps the query', async () => {
+    // valid-path-write sets request.path to /new-path in onRequestHeaders.
     mocks = mockOrigins();
     mocks
       .origin('https://origin.example')
-      .intercept({ path: '/original' })
-      .reply(200, 'via original');
+      .intercept({ path: '/new-path?a=1' })
+      .reply(200, 'via new path');
 
-    const result = await cdnRunner.callFullFlow(
-      'https://origin.example/original',
-      'GET',
-      {},
-      '',
-      { 'request.path': '/should-not-reroute' },
-      true,
-    );
+    const result = await (await writeApp('validPathWrite')).callFullFlow('https://origin.example/original?a=1', 'GET', {}, '', {}, true);
 
     expect(result.finalResponse.status).toBe(200);
-    expect(result.finalResponse.body).toBe('via original');
+    expect(result.finalResponse.body).toBe('via new path');
+    // The later hooks read the new path, without the query (core-proxy).
+    expect(result.hookResults.onResponseHeaders?.properties).toMatchObject({
+      'request.path': '/new-path',
+      'request.query': 'a=1',
+      'request.url': 'https://origin.example/new-path',
+    });
     mocks.assertAllCalled();
   }, 15000);
 });

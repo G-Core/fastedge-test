@@ -32,6 +32,8 @@ onRequestHeaders → onRequestBody → origin → onResponseHeaders → onRespon
   ([custom properties](#custom-properties-across-hooks)). `onResponseBody` gets the origin's body;
   only its own output is the final body.
 - **Ending early:** `send_http_response` ends the flow ([below](#send_http_response)).
+- **Skipping:** a `request.url` or `request.host` write in `onRequestHeaders` sends the request
+  straight to its new upstream; the later hooks do not run ([Routing](#routing-url-writes-in-onrequestheaders)).
 - **Traps:** in a [resource](#resources), a trap is status 531: with `interruptOnError` (default
   on) the client gets 531, off the request goes on as if the hook had not run (both measured on
   the edge). A single app's trap ends the run with an error instead of a response **[D17]**.
@@ -59,9 +61,9 @@ Calculated from `https://example.com:8080/api/users.json?page=1&limit=10`:
 
 | Property | Value | Note |
 |---|---|---|
-| `request.url` | the full URL | the only routing property ([Routing](#routing-only-requesturl-reroutes)) |
+| `request.url` | the full URL | later hooks: without the query ([Routing](#routing-url-writes-in-onrequestheaders)) |
 | `request.host` | `example.com:8080` | hostname, plus the port when the URL has one |
-| `request.path` | `/api/users.json?page=1&limit=10` | path **and** query, like the edge and `:path` |
+| `request.path` | `/api/users.json?page=1&limit=10` | path **and** query in `onRequestHeaders` (nginx); later hooks: `/api/users.json` (core-proxy) |
 | `request.query` | `page=1&limit=10` | no leading `?` |
 | `request.scheme` | `https` | `request.protocol` is an alias |
 | `request.extension` | `json` | last path segment only, after its last dot |
@@ -114,18 +116,29 @@ The rules are always enforced: the `enforceProductionPropertyRules` option of `r
 
 "Ok, no effect" writes log `set_property '<path>' in <hook> has no effect` (Warn). Apps that
 `unwrap()` the write (the Rust SDK does) keep running, as on the edge: setting `response.status`
-in `onResponseBody` does not change the status. Read-back of a `request.url` write differs
-**[D1]**; writes pointing at a non-public host differ **[D3]**.
+in `onResponseBody` does not change the status. Writes pointing at a non-public host differ **[D3]**.
 
-### Routing: only `request.url` reroutes
+### Routing: URL writes in onRequestHeaders
 
-The origin fetch goes to `request.url` as it stands after the request hooks, falling back to the
-target URL. Writes to `request.path`, `.host`, `.scheme` or `.query` are accepted and read back,
-but they do not change where the request goes, as on the edge. To reroute, write the full
-`request.url`.
+As on the edge (measured), nginx applies `onRequestHeaders`' writes, in order, to where the
+request goes. The hook itself keeps reading the URL the client asked for.
 
-With a declared origin (a config `origin` or a resource), `request.url` gives the path and query
-and the origin gives the host ([Origins](#origins)).
+| Write | Effect |
+|---|---|
+| `request.path` | new path; a `?` in the value starts the new query, else the query is kept |
+| `request.query` | new query |
+| `request.url` | an absolute URL: its scheme, host, path and query. Anything else: ignored |
+| `request.host` | upstream `http://<host>` (or the value, when it starts with `http://` / `https://`); path and query kept |
+
+- After a path or query write the request goes on as usual. The later hooks read the new path and
+  query: `request.url` there is scheme, client host and path, without the query.
+- After a `request.url` or `request.host` write nginx sends the request to that upstream itself:
+  `onRequestBody`, `onResponseHeaders` and `onResponseBody` do not run, any declared origin is
+  bypassed, and the upstream gets the client's `Host` header. An upstream that routes by `Host`
+  can then fail, as it does on the edge.
+
+With a declared origin (a config `origin` or a resource), the path and query go to the origin's host
+([Origins](#origins)).
 
 ### Custom properties across hooks
 
@@ -253,7 +266,7 @@ origin only has to answer like an HTTP server.
 
 | Config | Origin |
 |---|---|
-| no `origin` | the request URL: `request.url` after the hooks, fetched; `built-in` URLs go to the echo |
+| no `origin` | the request URL, after `onRequestHeaders`' URL writes, fetched; `built-in` URLs go to the echo |
 | `origin: { url }` | that URL's host, with the request's path and query (as a CDN forwards it) |
 | `origin: { url: "built-in" }` | the echo |
 | `origin: { builtIn: {...} }` | a fixed response or a folder |
@@ -277,11 +290,11 @@ With a declared `origin`, `request.url` is only what the client asked for.
 
 `built-in` is shorthand for `http://fastedge-builtin.debug`; that URL with any path or query also
 selects the echo. The shorthand is replaced by the canonical URL before any hook, so URL parsing,
-properties and `host` work as for a real URL. All four hooks run; only the fetch is replaced.
+properties and `host` work as for a real URL. The hooks run as for a fetch; only the fetch is replaced.
 
 | Request header | Effect |
 |---|---|
-| (none) | 200, JSON `{ method, reqHeaders, reqBody, requestUrl }`; `requestUrl` is `request.url` after the hooks |
+| (none) | 200, JSON `{ method, reqHeaders, reqBody, requestUrl }`; `requestUrl` is where the request went |
 | `x-debugger-status: <n>` | that status; outside 100–599 or not a number → 400 |
 | `x-debugger-content: body-only` | the request body as body, `content-type` mirrored (default `text/plain`) |
 | `x-debugger-content: status-only` | empty body, `text/plain` |
@@ -550,7 +563,6 @@ closes one updates this table.
 
 | ID | Area | On the edge | In fastedge-test |
 |---|---|---|---|
-| D1 | `request.url` read after write | the read does not reflect the write | the read returns the written value |
 | D2 | Custom property in `onRequestHeaders`, same hook | not kept even for that hook: a later read finds nothing | kept until the hook ends |
 | D3 | `request.url` / `request.host` write to a non-public host | ignored | applied, so local origins work |
 | D4 | Header read after a rejected header write | returns the written value | headers unchanged; returns the old value |
