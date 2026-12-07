@@ -53,7 +53,9 @@ onRequestHeaders → onRequestBody → origin → onResponseHeaders → onRespon
    and, in response hooks, the response status.
 
 A user value overrides a calculated one of the same name; any other name is a custom property.
-Paths are normalised: the `\0` separators SDKs send are read as `.`.
+Paths are normalised: the `\0` separators SDKs send are read as `.`. Except a write in onRequestHeaders: nginx
+matches the dotted name only, so a `\0`-joined write there returns Ok, changes nothing and logs a
+warning.
 
 ### Reference
 

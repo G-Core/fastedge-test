@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import { gzipSync } from 'node:zlib';
 import type { ProxyWasmRunner } from '../../../../runner/ProxyWasmRunner';
 import { loadCdnAppWasm, WASM_TEST_BINARIES } from '../../utils/wasm-loader';
 import { createTestRunner } from '../../utils/test-helpers';
@@ -176,6 +177,19 @@ describe('Full-Flow with mocked origin', () => {
     expect(result.finalResponse.body).toBe('via rewritten');
     // nginx sends it on itself: the later hooks do not run.
     expect(Object.keys(result.hookResults)).toEqual(['onRequestHeaders']);
+    mocks.assertAllCalled();
+  }, 15000);
+
+  it('a rerouted request decodes a gzip response body, as fetch does', async () => {
+    mocks = mockOrigins();
+    mocks
+      .origin('https://example.com')
+      .intercept({ path: '/new-url' })
+      .reply(200, gzipSync('via rewritten, gzipped'), { headers: { 'content-encoding': 'gzip', 'content-type': 'text/plain' } });
+
+    const result = await (await writeApp('validUrlWrite')).callFullFlow('https://origin.example/original', 'GET', {}, '', {}, true);
+
+    expect(result.finalResponse.body).toBe('via rewritten, gzipped');
     mocks.assertAllCalled();
   }, 15000);
 

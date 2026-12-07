@@ -330,6 +330,15 @@ export class HostFunctions {
 
         // Property access control check
         const currentHook = this.getCurrentHook();
+        if (currentHook === HookContext.OnRequestHeaders && path.includes("\0")) {
+          // nginx matches set_property names as one dotted string; a \0-joined name is unsupported
+          // there: logged, Ok to the app, nothing changes.
+          this.logs.push({
+            level: LogLevel.Warn,
+            message: `set_property '${path.replace(/\0/g, "\\0")}' in ${currentHook} has no effect: write the name dotted ('${path.replace(/\0/g, ".")}').`,
+          });
+          return ProxyStatus.Ok;
+        }
         if (currentHook) {
           const accessCheck = this.propertyAccessControl.canSetProperty(
             path,

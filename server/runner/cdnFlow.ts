@@ -11,7 +11,7 @@
  * - a hook without an app passes the request through unchanged.
  */
 import { STATUS_CODES } from "node:http";
-import { request as undiciRequest, type Dispatcher } from "undici";
+import { getGlobalDispatcher, interceptors, request as undiciRequest, type Dispatcher } from "undici";
 import { checkEgressAllowed } from "./egressPolicy.js";
 import { HeaderManager } from "./HeaderManager";
 import type { IStateManager } from "./IStateManager.js";
@@ -514,6 +514,7 @@ export function applyRequestWrites(start: URL, writes: [string, string][], log: 
       }
       url.protocol = to.protocol;
       url.host = to.host;
+      url.port = to.port; // the host setter keeps the old port when the new host has none
       url.pathname = to.pathname;
       url.search = to.search;
       direct = true;
@@ -521,6 +522,7 @@ export function applyRequestWrites(start: URL, writes: [string, string][], log: 
       const to = new URL(/^https?:\/\//.test(value) ? value : `http://${value}`);
       url.protocol = to.protocol;
       url.host = to.host;
+      url.port = to.port;
       direct = true;
     }
   }
@@ -545,6 +547,8 @@ async function requestKeepingHost(url: string, init: RequestInit): Promise<Respo
     headers: init.headers as Record<string, string>,
     body: init.body as string | Buffer | undefined,
     signal: init.signal ?? undefined,
+    // Decode the body as fetch does (gzip, deflate, br).
+    dispatcher: getGlobalDispatcher().compose(interceptors.decompress()),
     // Read by undici (TLS server name) though not in its types.
     ...({ servername: hostname } as object),
   });

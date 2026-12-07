@@ -157,6 +157,14 @@ describe("HostFunctions proxy_set_property statuses (edge parity)", () => {
     expect(resolver.resolve("request.method")).toBe(before);
   });
 
+  it("onRequestHeaders: a NUL-joined request\\0url write returns Ok and changes nothing (nginx matches the dotted name only)", () => {
+    const { set, resolver } = setupProps(HookContext.OnRequestHeaders);
+    const before = resolver.resolve("request.url");
+    expect(set("request\0url", "https://other.example/")).toBe(ProxyStatus.Ok);
+    expect(resolver.getRequestWrites()).toEqual([]);
+    expect(resolver.resolve("request.url")).toBe(before);
+  });
+
   it("custom property writes return Ok in every hook", () => {
     for (const hook of [HookContext.OnRequestHeaders, HookContext.OnRequestBody, HookContext.OnResponseBody]) {
       expect(setupProps(hook).set("my.custom", "x")).toBe(ProxyStatus.Ok);

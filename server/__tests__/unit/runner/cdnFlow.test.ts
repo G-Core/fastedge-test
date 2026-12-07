@@ -71,6 +71,11 @@ describe("applyRequestWrites (onRequestHeaders url / host / path / query writes,
     expect(apply([["request.url", "/u2?u=2"]])).toEqual({ url: "https://client.example/a?orig=1", direct: false });
   });
 
+  it("url and host writes without a port use the default port, not the client's", () => {
+    expect(apply([["request.url", "https://other.example/u"]], "https://client.example:8443/a")).toEqual({ url: "https://other.example/u", direct: true });
+    expect(apply([["request.host", "other.example"]], "https://client.example:8443/a")).toEqual({ url: "http://other.example/a", direct: true });
+  });
+
   it("host: http://<host>, path and query kept, direct; in order with the other writes", () => {
     expect(apply([["request.host", "other.example"]])).toEqual({ url: "http://other.example/a?orig=1", direct: true });
     expect(apply([["request.path", "/anything/h"], ["request.host", "https://other.example"]])).toEqual({ url: "https://other.example/anything/h?orig=1", direct: true });
