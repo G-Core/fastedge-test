@@ -85,8 +85,8 @@ export interface HttpRequestOptions {
 
 /**
  * Options for runFlow() — object-based wrapper around callFullFlow().
- * Pseudo-headers (:method, :path, :authority, :scheme) are derived from url/method
- * automatically and can be overridden via requestHeaders.
+ * As on the edge, no hook sees pseudo-headers (:method, :path, :authority, :scheme), even ones
+ * given in requestHeaders.
  */
 export interface FlowOptions {
   url: string;

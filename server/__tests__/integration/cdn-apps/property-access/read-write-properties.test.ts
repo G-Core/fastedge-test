@@ -34,6 +34,17 @@ describe('Read-Write Properties - Integration Tests', () => {
 
       assertPropertyWritable(result, 'request.path', '/new-path');
       expect(logsContain(result, 'Request Path: /test')).toBe(true);
+      // The caller's pseudo-headers never reach the hook (the edge has none).
+      expect(Object.keys(result.input.request.headers).filter((name) => name.startsWith(':'))).toEqual([]);
+      expect(logsContain(result, 'dropped :method, :path, :authority, :scheme')).toBe(true);
+    });
+
+    it('drops pseudo-headers a caller puts in the response map too', async () => {
+      await runner.load(Buffer.from(wasmBinary));
+      const call = createHookCall('onResponseHeaders', {});
+      const result = await runner.callHook({ ...call, response: { headers: { ':status': '200', 'x-kept': '1' }, body: '' } });
+      expect(result.input.response.headers).toEqual({ 'x-kept': '1' });
+      expect(logsContain(result, 'dropped :status')).toBe(true);
     });
   });
 

@@ -10,6 +10,8 @@
  *   app runs them; those written in onRequestHeaders are not (nginx does not keep them);
  * - a hook without an app passes the request through unchanged.
  */
+import { STATUS_CODES } from "node:http";
+import { getGlobalDispatcher, interceptors, request as undiciRequest, type Dispatcher } from "undici";
 import { checkEgressAllowed } from "./egressPolicy.js";
 import { HeaderManager } from "./HeaderManager";
 import type { IStateManager } from "./IStateManager.js";
@@ -42,7 +44,8 @@ export interface CdnFlowHost {
   /** The origin when it is not a URL (a resource's HTTP app); default: built-in responder or fetch. */
   origin?(request: OriginRequest): Promise<OriginResponse>;
   /** Called with the origin's response before the response hooks run. */
-  onOrigin?(response: OriginResponse): void;
+  /** `reroutedTo`: the URL a url / host write sent the request to, bypassing the configured origin. */
+  onOrigin?(response: OriginResponse, reroutedTo?: string): void;
   /**
    * A hook threw (trapped). "continue": the request goes on as if the hook had not run;
    * "interrupt": the client gets 531. Default: the error propagates (single app).
@@ -80,7 +83,6 @@ export async function runCdnFlow(host: CdnFlowHost, call: HookCall, url: string)
 
 async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<FullFlowResult> {
   // Allow query params on built-in URL (e.g. http://fastedge-builtin.debug?key=value)
-  const isBuiltIn = isBuiltInUrl(url);
   let targetUrl = url;
   if (targetUrl === BUILTIN_SHORTHAND) {
     targetUrl = BUILTIN_URL;
@@ -154,11 +156,29 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
     return { hookResults: results, finalResponse: finalLocalResponse(result.localResponse, result.output.response.headers), calculatedProperties: host.calculatedProperties() };
   };
 
+  // Where the request goes. onRequestHeaders' url / host / path / query writes change it (nginx).
+  const client = new URL(targetUrl);
+  let upstream = client;
+  // A url or host write sends the request straight to its new upstream (see applyRequestWrites).
+  let direct = false;
+
   // Phase 1: Run request hooks
   for (const hook of ["onRequestHeaders", "onRequestBody"] as const) {
+    if (direct) break;
     const result = await runHook(hook, { ...call, request: { ...call.request, headers: requestHeaders, body: requestBody, isBase64: requestIsBase64 }, properties });
     const local = localResponse(result);
     if (local) return local;
+    if (hook === "onRequestHeaders") {
+      ({ url: upstream, direct } = applyRequestWrites(upstream, result?.requestWrites ?? [], (m) => host.log(m)));
+      // The later hooks run on core-proxy, which reads the URL without its query, on the client's
+      // scheme and host, with the path and query as onRequestHeaders left them.
+      properties = {
+        ...properties,
+        "request.url": `${client.protocol}//${client.host}${upstream.pathname}`,
+        "request.path": upstream.pathname,
+        "request.query": upstream.search.slice(1),
+      };
+    }
     if (result) {
       requestHeaders = result.output.request.headers;
       requestBody = result.output.request.body;
@@ -177,11 +197,13 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
 
   try {
     // Phase 2: Obtain origin response (built-in responder or real HTTP fetch)
-    const origin = host.origin
-      ? await host.origin({ url: (propertiesAfterRequestBody["request.url"] as string) || targetUrl, method: requestMethod, headers: modifiedRequestHeaders, body: modifiedRequestBody, isBase64: requestIsBase64, properties: propertiesAfterRequestBody })
-      : isBuiltIn
-      ? builtInResponse(host, requestMethod, modifiedRequestHeaders, modifiedRequestBody, propertiesAfterRequestBody, requestIsBase64)
-      : await fetchOrigin(host, targetUrl, requestMethod, modifiedRequestHeaders, modifiedRequestBody, propertiesAfterRequestBody, requestIsBase64);
+    const upstreamUrl = upstream.href === client.href ? targetUrl : upstream.href;
+    // A url or host write replaces the configured origin.
+    const origin = host.origin && !direct
+      ? await host.origin({ url: upstreamUrl, method: requestMethod, headers: modifiedRequestHeaders, body: modifiedRequestBody, isBase64: requestIsBase64, properties: propertiesAfterRequestBody })
+      : isBuiltInUrl(upstreamUrl)
+      ? builtInResponse(host, requestMethod, modifiedRequestHeaders, modifiedRequestBody, upstreamUrl, requestIsBase64)
+      : await fetchOrigin(host, upstreamUrl, requestMethod, modifiedRequestHeaders, modifiedRequestBody, propertiesAfterRequestBody, requestIsBase64, direct);
 
     // Merge response-header state set during request phase into the response-phase input.
     // Production: response headers added via add_http_response_header during onRequestHeaders /
@@ -189,7 +211,7 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
     // by) the origin's headers. Append-merge so that names present on both sides surface as
     // string[] — mirroring how Envoy represents cross-phase add_http_response_header colliding
     // with the upstream response.
-    host.onOrigin?.(origin);
+    host.onOrigin?.(origin, direct ? upstreamUrl : undefined);
     let responseHeaders = HeaderManager.appendMerge(requestPhaseResponseHeaders, origin.headers);
     let responseBody = origin.body;
     let responseIsBase64 = origin.isBase64;
@@ -197,6 +219,7 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
     // Phase 3: Run response hooks with real response data
     // Custom properties from onRequestHeaders do not reach the response hooks.
     for (const hook of ["onResponseHeaders", "onResponseBody"] as const) {
+      if (direct) break;
       const result = await runHook(hook, {
         ...call,
         request: { ...call.request, headers: modifiedRequestHeaders, body: modifiedRequestBody, isBase64: requestIsBase64 },
@@ -260,8 +283,11 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
       output: { request: lastRequestState, response: { headers: {}, body: "" } },
       properties: call.properties,
     };
-    results.onResponseHeaders = errorResult;
-    results.onResponseBody = errorResult;
+    // A direct (rerouted) request skips the response hooks.
+    if (!direct) {
+      results.onResponseHeaders = errorResult;
+      results.onResponseBody = errorResult;
+    }
 
     return {
       hookResults: results,
@@ -297,7 +323,8 @@ export function builtInResponse(
   requestMethod: string,
   requestHeaders: HeaderRecord,
   requestBody: string,
-  properties: Record<string, unknown>,
+  /** Where the request went (the echo's requestUrl). */
+  requestUrl: string,
   /** `requestBody` is base64 of raw bytes: body-only echoes the bytes; the JSON echo shows the base64. */
   requestIsBase64 = false,
 ): OriginResponse {
@@ -334,14 +361,11 @@ export function builtInResponse(
   } else {
     // Default: full JSON echo (similar to http-responder)
     contentType = "application/json";
-    // Mirror the post-hook request.url so the echo reflects what would
-    // have been fetched in production (WASM can rewrite this via
-    // set_property). Falls back to BUILTIN_URL if the hook cleared it.
     body = JSON.stringify({
       method: requestMethod,
       reqHeaders: requestHeaders,
       reqBody: requestBody || "",
-      requestUrl: (properties["request.url"] as string) || BUILTIN_URL,
+      requestUrl,
     });
   }
 
@@ -366,18 +390,16 @@ export async function fetchOrigin(
   properties: Record<string, unknown>,
   /** `requestBody` is base64 of raw bytes. */
   requestIsBase64 = false,
+  /**
+   * Send the request's own Host header, as nginx does after a request.url or request.host write
+   * (fetch would replace it with the target's host). An origin that routes by Host may then fail,
+   * as it does on the edge.
+   */
+  keepHost = false,
 ): Promise<OriginResponse> {
-  // `request.url` is the single routing source (FastEdge production
-  // parity — the `geoRedirect` example is the canonical pattern). WASM
-  // writes to `request.path`, `request.host`, `request.scheme`, or
-  // `request.query` return Ok but do NOT affect the outbound fetch
-  // target, matching the silent-drop behaviour on production. WASM code
-  // that needs to re-route must rewrite `request.url` directly.
-  const actualTargetUrl = (properties["request.url"] as string) || targetUrl;
+  const actualTargetUrl = targetUrl;
   const actualScheme = new URL(actualTargetUrl).protocol.replace(":", "");
 
-  host.log(`Original URL: ${targetUrl}`);
-  host.log(`Effective URL: ${actualTargetUrl}`);
   host.log(`Fetching ${requestMethod} ${actualTargetUrl}`);
 
   // Preserve the host header as x-forwarded-host since fetch() will override it.
@@ -432,7 +454,7 @@ export async function fetchOrigin(
   }
 
   await checkEgressAllowed(actualTargetUrl);
-  const response = await fetch(actualTargetUrl, fetchOptions);
+  const response = await originFetch(actualTargetUrl, { ...fetchOptions, keepHost });
 
   // Extract response headers — preserve multiple Set-Cookie entries as string[]
   // (RFC 6265 §3: Set-Cookie is the canonical exception to comma-combine).
@@ -462,6 +484,91 @@ export async function fetchOrigin(
 
   host.log(`Fetch completed: ${response.status} ${response.statusText}`);
   return { status: response.status, statusText: response.statusText, headers, body, contentType, isBase64 };
+}
+
+/**
+ * onRequestHeaders' request.url / host / path / query writes, applied in order as nginx applies
+ * them (on the edge every one returns Ok):
+ * - path: the new path; a `?` in it starts the new query, else the query is kept;
+ * - query: the new query;
+ * - url: an absolute URL sets the upstream's scheme, host, path and query; anything else is ignored;
+ * - host: the upstream becomes `http://<host>` (or the value itself when it starts with http:// or
+ *   https://), path and query kept.
+ * A url or host write makes the request `direct`: nginx sends it to that upstream itself, so
+ * onRequestBody, onResponseHeaders and onResponseBody do not run, and the origin gets the client's
+ * Host header.
+ */
+export function applyRequestWrites(start: URL, writes: [string, string][], log: (message: string) => void = () => {}): { url: URL; direct: boolean } {
+  const url = new URL(start.href);
+  let direct = false;
+  for (const [name, value] of writes) {
+    if (name === "request.path") {
+      const q = value.indexOf("?");
+      url.pathname = q < 0 ? value : value.slice(0, q);
+      if (q >= 0) url.search = value.slice(q + 1);
+    } else if (name === "request.query") {
+      url.search = value;
+    } else if (name === "request.url") {
+      let to: URL;
+      try {
+        to = new URL(value);
+      } catch {
+        log(`request.url "${value}" is not an absolute URL: ignored, as on the edge`);
+        continue;
+      }
+      url.protocol = to.protocol;
+      url.host = to.host;
+      url.port = to.port; // the host setter keeps the old port when the new host has none
+      url.pathname = to.pathname;
+      url.search = to.search;
+      direct = true;
+    } else if (name === "request.host") {
+      let to: URL;
+      try {
+        to = new URL(/^https?:\/\//.test(value) ? value : `http://${value}`);
+        if (!to.hostname) throw new Error("no host");
+      } catch {
+        log(`request.host "${value}" is not a host: ignored, as on the edge`);
+        continue;
+      }
+      url.protocol = to.protocol;
+      url.host = to.host;
+      url.port = to.port;
+      direct = true;
+    }
+  }
+  return { url, direct };
+}
+
+/**
+ * The origin fetch. `keepHost` sends the Host header given (fetch replaces it with the target's;
+ * TLS still names the target's host). In a CDN worker `fetch` forwards to the parent thread, which
+ * calls this again, so the parent's dispatcher (mockOrigins()) applies either way.
+ */
+export function originFetch(url: string, init: RequestInit & { keepHost?: boolean }): Promise<Response> {
+  const { keepHost, ...rest } = init;
+  const forwards = (fetch as { forwardsToParent?: boolean }).forwardsToParent;
+  return keepHost && !forwards ? requestKeepingHost(url, rest) : fetch(url, keepHost ? init : rest);
+}
+
+async function requestKeepingHost(url: string, init: RequestInit): Promise<Response> {
+  const { hostname } = new URL(url);
+  const r = await undiciRequest(url, {
+    method: init.method as Dispatcher.HttpMethod,
+    headers: init.headers as Record<string, string>,
+    body: init.body as string | Buffer | undefined,
+    signal: init.signal ?? undefined,
+    // Decode the body as fetch does (gzip, deflate, br).
+    dispatcher: getGlobalDispatcher().compose(interceptors.decompress()),
+    // Read by undici (TLS server name) though not in its types.
+    ...({ servername: hostname } as object),
+  });
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(r.headers)) {
+    for (const v of [value ?? []].flat()) headers.append(name, v);
+  }
+  const body = [204, 205, 304].includes(r.statusCode) ? null : await r.body.arrayBuffer();
+  return new Response(body, { status: r.statusCode, statusText: STATUS_CODES[r.statusCode] ?? "", headers });
 }
 
 function isBinaryContentType(contentType: string): boolean {

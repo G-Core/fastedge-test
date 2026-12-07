@@ -169,7 +169,7 @@ Exactly one of `wasmPath` or `wasmBase64` must be provided. Providing neither, o
 
 ```typescript
 {
-  wasmPath?: string;    // Path to a .wasm file; must resolve inside the workspace root
+  wasmPath?: string;    // Path to a .wasm file: absolute, "<workspace>/…" or relative to the app root; must resolve inside the workspace root
                         // (WORKSPACE_PATH if set, otherwise the server's working directory)
   wasmBase64?: string;  // Base64-encoded WASM binary; mutually exclusive with wasmPath
   dotenv?: {
@@ -1056,6 +1056,7 @@ type ResourceHookResult = HookResult & {
     bodyBase64: string;
   };
   customProperties?: string[]; // Custom properties later hooks of this request may read
+  requestWrites?: [string, string][]; // onRequestHeaders: request.url / host / path / query writes, in order (they reroute the request)
 };
 
 type ResourceHook = { app: string; result: ResourceHookResult };

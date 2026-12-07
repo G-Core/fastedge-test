@@ -234,21 +234,19 @@ describe('Built-In Responder', () => {
     );
   }, 15000);
 
-  it('should echo the post-hook request.url when WASM rewrites it', async () => {
-    // The valid-url-write app overwrites request.url in onRequestHeaders to
-    // https://example.com/new-url. The built-in echo must mirror this rewrite
-    // so developers see the URL that would have been fetched in production.
-    const urlWriteRunner = createTestRunner();
-    const urlWriteWasm = await loadCdnAppWasm(
+  it('echoes the URL a request.path write in onRequestHeaders sent the request to', async () => {
+    // valid-path-write sets request.path to /new-path; as on the edge (nginx) the request goes there.
+    const pathWriteRunner = createTestRunner();
+    const pathWriteWasm = await loadCdnAppWasm(
       'properties',
-      WASM_TEST_BINARIES.cdnApps.properties.validUrlWrite,
+      WASM_TEST_BINARIES.cdnApps.properties.validPathWrite,
     );
-    await urlWriteRunner.load(Buffer.from(urlWriteWasm));
+    await pathWriteRunner.load(Buffer.from(pathWriteWasm));
 
-    const result = await runFlow(urlWriteRunner, { url: 'built-in' });
+    const result = await runFlow(pathWriteRunner, { url: 'http://fastedge-builtin.debug/test?a=1' });
 
     assertFinalStatus(result, 200);
     const body = JSON.parse(result.finalResponse.body);
-    expect(body.requestUrl).toBe('https://example.com/new-url');
+    expect(body.requestUrl).toBe('http://fastedge-builtin.debug/new-path?a=1');
   }, 30000);
 });

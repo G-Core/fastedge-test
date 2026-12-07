@@ -14,9 +14,24 @@ export class PropertyResolver {
   private responseHeaders: HeaderRecord = {};
   private responseStatus = 200;
   private responseStatusText = "OK";
+  /** request.url / host / path / query writes in onRequestHeaders, in order (see `requestWrites`). */
+  private requestWrites: [string, string][] = [];
 
   setProperties(properties: Record<string, unknown>): void {
     this.properties = properties;
+    this.requestWrites = [];
+  }
+
+  /**
+   * On the edge (nginx) a request.url / host / path / query write in onRequestHeaders changes where
+   * the request goes, not what the hook reads back: the flow applies these after the hook.
+   */
+  recordRequestWrite(path: string, value: string): void {
+    this.requestWrites.push([path, value]);
+  }
+
+  getRequestWrites(): [string, string][] {
+    return [...this.requestWrites];
   }
 
   /**

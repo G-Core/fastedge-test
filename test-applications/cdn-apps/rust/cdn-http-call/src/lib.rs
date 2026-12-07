@@ -84,13 +84,13 @@ impl HttpContext for HttpCallContext {
         }
 
         let authority = self
-            .get_http_request_header(":authority")
+            .get_http_request_header("x-authority")
             .unwrap_or_default();
         let scheme = self
-            .get_http_request_header(":scheme")
+            .get_http_request_header("x-scheme")
             .unwrap_or_else(|| "https".to_string());
         let path = self
-            .get_http_request_header(":path")
+            .get_http_request_header("x-path")
             .unwrap_or_else(|| "/".to_string());
 
         match self.dispatch_http_call(

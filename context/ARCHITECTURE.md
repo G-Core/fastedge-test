@@ -395,7 +395,10 @@ Steps:
    headers given to `send_http_response`). Otherwise its output request headers, body and
    `isBase64` become the next input; response headers it set are collected.
 3. Origin: `host.origin(...)` if set; else the built-in echo for a built-in URL; else
-   `fetchOrigin()`. The origin URL is the post-hook `request.url` property, not the original URL.
+   `fetchOrigin()`. The origin URL is the target URL after `onRequestHeaders`' url / host / path /
+   query writes (`applyRequestWrites()`; the host records them on `HookResult.requestWrites`). A url
+   or host write skips the later hooks and any declared origin, and `fetchOrigin()` then sends the
+   client's `Host` header (undici `request`, since `fetch` replaces it).
 4. Response headers = request-phase response headers **append-merged** with the origin's (a name on
    both sides becomes a `string[]`, request-phase value first). The runner sees only cumulative
    header state after each hook, so it cannot tell an `add_` from a `replace_`; append is right for

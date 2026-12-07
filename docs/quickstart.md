@@ -114,12 +114,7 @@ try {
   const result = await runner.callFullFlow(
     "https://example.com/",   // url
     "GET",                    // method
-    {                         // request headers
-      ":method": "GET",
-      ":path": "/",
-      ":authority": "example.com",
-      ":scheme": "https",
-    },
+    {},                       // request headers
     "",                       // request body
     {},                       // properties
     true,                     // enforceProductionPropertyRules (deprecated, ignored)

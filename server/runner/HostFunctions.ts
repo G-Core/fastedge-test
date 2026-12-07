@@ -4,6 +4,9 @@ import { MemoryManager } from "./MemoryManager";
 import { HeaderManager } from "./HeaderManager";
 import { PropertyResolver } from "./PropertyResolver";
 import { PropertyAccessControl, HookContext } from "./PropertyAccessControl";
+
+/** Writes nginx applies to the request in onRequestHeaders (the rest are ignored or refused). */
+const REQUEST_URL_WRITES = new Set(["request.url", "request.host", "request.path", "request.query"]);
 import {
   SecretStore,
   Dictionary,
@@ -327,6 +330,15 @@ export class HostFunctions {
 
         // Property access control check
         const currentHook = this.getCurrentHook();
+        if (currentHook === HookContext.OnRequestHeaders && path.includes("\0")) {
+          // nginx matches set_property names as one dotted string; a \0-joined name is unsupported
+          // there: logged, Ok to the app, nothing changes.
+          this.logs.push({
+            level: LogLevel.Warn,
+            message: `set_property '${path.replace(/\0/g, "\\0")}' in ${currentHook} has no effect: write the name dotted ('${path.replace(/\0/g, ".")}').`,
+          });
+          return ProxyStatus.Ok;
+        }
         if (currentHook) {
           const accessCheck = this.propertyAccessControl.canSetProperty(
             path,
@@ -359,6 +371,12 @@ export class HostFunctions {
             }
             this.logs.push({ level: LogLevel.Warn, message: denialMessage });
             return ProxyStatus.BadArgument;
+          }
+
+          if (currentHook === HookContext.OnRequestHeaders && REQUEST_URL_WRITES.has(path)) {
+            this.propertyResolver.recordRequestWrite(path, value);
+            this.logDebug(`set_property: ${path} = ${value} (applied to the request after onRequestHeaders)`);
+            return ProxyStatus.Ok;
           }
 
           // Register custom property if it's not a built-in property

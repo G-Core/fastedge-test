@@ -60,10 +60,9 @@ describe('http_call - proxy_http_call support', () => {
         await runner.load(Buffer.from(wasmBinary));
 
         const result = await runner.callHook(createHookCall('onRequestHeaders', {
-          ':method': 'GET',
-          ':path': '/test',
-          ':authority': `127.0.0.1:${port}`,
-          ':scheme': 'http',
+          'x-path': '/test',
+          'x-authority': `127.0.0.1:${port}`,
+          'x-scheme': 'http',
         }));
 
         expect(result.returnCode).toBe(0);
@@ -71,6 +70,22 @@ describe('http_call - proxy_http_call support', () => {
         expect(logsContain(result, 'User-Agent: Some(')).toBe(true);
         expect(logsContain(result, 'Response body: Some(')).toBe(true);
         expect(logsContain(result, 'HTTP call response was received successfully, resuming request.')).toBe(true);
+
+        await runner.cleanup();
+      });
+
+      it('a call that cannot connect gets nginx\'s 502 page with headers, as on the edge', async () => {
+        const runner = createTestRunner();
+        await runner.load(await readFile(wasmPath));
+
+        // Port 1 on loopback refuses the connection.
+        const result = await runner.callHook(createHookCall('onRequestHeaders', {
+          'x-authority': '127.0.0.1:1',
+          'x-scheme': 'http',
+        }));
+
+        expect(logsContain(result, 'Response body: Some(<html>')).toBe(true);
+        expect(logsContain(result, '502 Bad Gateway')).toBe(true);
 
         await runner.cleanup();
       });

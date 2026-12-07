@@ -365,6 +365,10 @@ app.post("/api/load", serialized(async (req: Request, res: Response) => {
         }
         // Replace <workspace> with actual workspace path
         resolvedPath = wasmPath.replace("<workspace>", workspacePath);
+      } else if (!path.isAbsolute(wasmPath)) {
+        // A config's relative `wasm.path` is relative to the app root, as `runConfig` reads it,
+        // not to the server's working directory (in VS Code, the extension's own folder).
+        resolvedPath = path.resolve(appRoot(), wasmPath);
       }
 
       // Validate path for security; workspaceRoot confines the path to the workspace

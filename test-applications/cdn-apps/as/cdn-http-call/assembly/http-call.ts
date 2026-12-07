@@ -57,9 +57,9 @@ class HttpCallContext extends Context {
       return FilterHeadersStatusValues.Continue;
     }
 
-    const authority = stream_context.headers.request.get(":authority");
-    const scheme = stream_context.headers.request.get(":scheme");
-    const path = stream_context.headers.request.get(":path");
+    const authority = stream_context.headers.request.get("x-authority");
+    const scheme = stream_context.headers.request.get("x-scheme");
+    const path = stream_context.headers.request.get("x-path");
 
     const headers = new Array<HeaderPair>();
     headers.push(makeHeaderPair(":authority", authority));

@@ -5,10 +5,13 @@
 import path from "node:path";
 import { describe, it, expect, afterAll } from "vitest";
 import { createResource, type Resource } from "../../../../runner/resource";
+import { mockOrigins } from "../../../../test-framework";
 import { HTTP_APP_VARIANTS, resolveWasmPath, wasmExists } from "../shared/variants";
 
 const variant = HTTP_APP_VARIANTS.find((v) => wasmExists(v, "headers"));
 const probe = path.resolve(__dirname, "../../../../../wasm/cdn-apps/rust/resource-probe/resource-probe.wasm");
+// Writes request.url = https://example.com/new-url in onRequestHeaders.
+const urlWrite = path.resolve(__dirname, "../../../../../wasm/cdn-apps/as/properties/valid-url-write.wasm");
 
 (variant ? describe : describe.skip)("resource with an HTTP app origin", () => {
   let resource: Resource | undefined;
@@ -29,6 +32,40 @@ const probe = path.resolve(__dirname, "../../../../../wasm/cdn-apps/rust/resourc
     expect(result.origin?.response.headers.dc).toBe("am3");
     expect(result.finalResponse.headers["x-probe-resph"]).toMatch(/^app=\? global=0/);
     expect(result.finalResponse.status).toBe(200);
+  }, 30000);
+
+  it("a request.url write bypasses the HTTP app origin and reports a URL origin", async () => {
+    const mocks = mockOrigins();
+    mocks.origin("https://example.com").intercept({ path: "/new-url" }).reply(200, "rerouted");
+    const r = await createResource({
+      apps: { writer: { wasm: urlWrite }, origin: { wasm: resolveWasmPath(variant!, "headers") } },
+      main: { hooks: { onRequestHeaders: "writer" }, origin: { app: "origin" } },
+    }, { stores: false });
+    try {
+      const result = await r.request({ url: "https://client.example/a" });
+      expect(result.finalResponse.body).toBe("rerouted");
+      expect(result.origin?.kind).toBe("url");
+      expect(result.origin?.app).toBeUndefined();
+    } finally {
+      await r.cleanup();
+      await mocks.close();
+    }
+  }, 30000);
+
+  it("a rerouted fetch that fails returns only the hooks that ran", async () => {
+    const mocks = mockOrigins(); // no interceptor: the fetch fails
+    const r = await createResource({
+      apps: { writer: { wasm: urlWrite }, origin: { wasm: resolveWasmPath(variant!, "headers") } },
+      main: { hooks: { onRequestHeaders: "writer" }, origin: { app: "origin" } },
+    }, { stores: false });
+    try {
+      const result = await r.request({ url: "https://client.example/a" });
+      expect(result.finalResponse.status).toBe(0);
+      expect(Object.keys(result.hooks)).toEqual(["onRequestHeaders"]);
+    } finally {
+      await r.cleanup();
+      await mocks.close();
+    }
   }, 30000);
 
   it("refuses an HTTP app on a hook and a CDN app as origin", async () => {

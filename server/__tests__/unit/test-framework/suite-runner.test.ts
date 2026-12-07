@@ -75,38 +75,21 @@ describe('runFlow', () => {
     );
   });
 
-  it('derives pseudo-headers from url and method', async () => {
+  it('adds no pseudo-headers (the edge has none) and defaults method to GET', async () => {
     const runner = makeMockRunner();
-    await runFlow(runner, { url: 'https://example.com/api/data?q=1', method: 'POST' });
+    await runFlow(runner, { url: 'https://example.com/api/data?q=1' });
 
     expect(runner.callFullFlow).toHaveBeenCalledWith(
       'https://example.com/api/data?q=1',
-      'POST',
-      expect.objectContaining({
-        ':method': 'POST',
-        ':path': '/api/data?q=1',
-        ':authority': 'example.com',
-        ':scheme': 'https',
-      }),
+      'GET',
+      {},
       '',   // requestBody default
       {},   // properties default
       true, // enforceProductionPropertyRules default
     );
   });
 
-  it('defaults method to GET', async () => {
-    const runner = makeMockRunner();
-    await runFlow(runner, { url: 'https://example.com/' });
-
-    expect(runner.callFullFlow).toHaveBeenCalledWith(
-      expect.anything(),
-      'GET',
-      expect.objectContaining({ ':method': 'GET' }),
-      expect.anything(), expect.anything(), expect.anything(),
-    );
-  });
-
-  it('caller-supplied requestHeaders override pseudo-header defaults', async () => {
+  it('passes the caller\'s requestHeaders through', async () => {
     const runner = makeMockRunner();
     await runFlow(runner, {
       url: 'https://example.com/',

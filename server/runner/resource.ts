@@ -214,8 +214,10 @@ async function runRequest(
     calculatedProperties: () => properties.getCalculatedProperties(),
     log: () => {},
     onHookError: (hook) => (hookApp(hook)!.interruptOnError ? "interrupt" : "continue"),
-    onOrigin: (response) => {
-      result.origin = "app" in origin
+    onOrigin: (response, reroutedTo) => {
+      result.origin = reroutedTo
+        ? { kind: isBuiltInUrl(reroutedTo) ? "built-in" : "url", response }
+        : "app" in origin
         ? { kind: "app", app: origin.app, response, ...(originStoreCalls ? { storeCalls: originStoreCalls } : {}) }
         : { kind: "builtIn" in origin || isBuiltInUrl(origin.url) ? "built-in" : "url", response };
     },
