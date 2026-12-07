@@ -44,7 +44,8 @@ export interface CdnFlowHost {
   /** The origin when it is not a URL (a resource's HTTP app); default: built-in responder or fetch. */
   origin?(request: OriginRequest): Promise<OriginResponse>;
   /** Called with the origin's response before the response hooks run. */
-  onOrigin?(response: OriginResponse): void;
+  /** `reroutedTo`: the URL a url / host write sent the request to, bypassing the configured origin. */
+  onOrigin?(response: OriginResponse, reroutedTo?: string): void;
   /**
    * A hook threw (trapped). "continue": the request goes on as if the hook had not run;
    * "interrupt": the client gets 531. Default: the error propagates (single app).
@@ -210,7 +211,7 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
     // by) the origin's headers. Append-merge so that names present on both sides surface as
     // string[] — mirroring how Envoy represents cross-phase add_http_response_header colliding
     // with the upstream response.
-    host.onOrigin?.(origin);
+    host.onOrigin?.(origin, direct ? upstreamUrl : undefined);
     let responseHeaders = HeaderManager.appendMerge(requestPhaseResponseHeaders, origin.headers);
     let responseBody = origin.body;
     let responseIsBase64 = origin.isBase64;
@@ -282,8 +283,11 @@ async function flow(host: CdnFlowHost, call: HookCall, url: string): Promise<Ful
       output: { request: lastRequestState, response: { headers: {}, body: "" } },
       properties: call.properties,
     };
-    results.onResponseHeaders = errorResult;
-    results.onResponseBody = errorResult;
+    // A direct (rerouted) request skips the response hooks.
+    if (!direct) {
+      results.onResponseHeaders = errorResult;
+      results.onResponseBody = errorResult;
+    }
 
     return {
       hookResults: results,
@@ -519,7 +523,14 @@ export function applyRequestWrites(start: URL, writes: [string, string][], log: 
       url.search = to.search;
       direct = true;
     } else if (name === "request.host") {
-      const to = new URL(/^https?:\/\//.test(value) ? value : `http://${value}`);
+      let to: URL;
+      try {
+        to = new URL(/^https?:\/\//.test(value) ? value : `http://${value}`);
+        if (!to.hostname) throw new Error("no host");
+      } catch {
+        log(`request.host "${value}" is not a host: ignored, as on the edge`);
+        continue;
+      }
       url.protocol = to.protocol;
       url.host = to.host;
       url.port = to.port;

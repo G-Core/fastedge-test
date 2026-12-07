@@ -76,6 +76,11 @@ describe("applyRequestWrites (onRequestHeaders url / host / path / query writes,
     expect(apply([["request.host", "other.example"]], "https://client.example:8443/a")).toEqual({ url: "http://other.example/a", direct: true });
   });
 
+  it("host: a value that is not a host is ignored, as nginx fails to parse it", () => {
+    expect(apply([["request.host", ""]])).toEqual({ url: "https://client.example/a?orig=1", direct: false });
+    expect(apply([["request.host", "example.com:invalid"]])).toEqual({ url: "https://client.example/a?orig=1", direct: false });
+  });
+
   it("host: http://<host>, path and query kept, direct; in order with the other writes", () => {
     expect(apply([["request.host", "other.example"]])).toEqual({ url: "http://other.example/a?orig=1", direct: true });
     expect(apply([["request.path", "/anything/h"], ["request.host", "https://other.example"]])).toEqual({ url: "https://other.example/anything/h?orig=1", direct: true });

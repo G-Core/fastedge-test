@@ -415,14 +415,12 @@ export class ProxyWasmRunner implements IWasmRunner {
 
     // On the edge no hook sees a pseudo-header (:method, :path, :authority, :scheme): every read is
     // NotFound (measured). Drop any the caller gave, whichever entry point it came through.
-    const givenHeaders = HeaderManager.normalize(call.request.headers ?? {});
-    const pseudo = Object.keys(givenHeaders).filter((name) => name.startsWith(":"));
-    const requestHeaders = pseudo.length
-      ? Object.fromEntries(Object.entries(givenHeaders).filter(([name]) => !name.startsWith(":")))
-      : givenHeaders;
-    const responseHeaders = HeaderManager.normalize(
-      call.response?.headers ?? {},
+    const pseudo: string[] = [];
+    const withoutPseudo = (given: HeaderRecord) => Object.fromEntries(
+      Object.entries(HeaderManager.normalize(given)).filter(([name]) => !(name.startsWith(":") && pseudo.push(name))),
     );
+    const requestHeaders = withoutPseudo(call.request.headers ?? {});
+    const responseHeaders = withoutPseudo(call.response?.headers ?? {});
     const requestBody = bodyBytes(call.request.body, call.request.isBase64);
     const responseBody = bodyBytes(call.response?.body, call.response?.isBase64);
     const requestMethod = call.request.method ?? "GET";
@@ -472,7 +470,7 @@ export class ProxyWasmRunner implements IWasmRunner {
     pluginConfig = ensureNullTerminated(pluginConfig);
 
     if (pseudo.length) {
-      this.logs.push({ level: 3, message: `[host] dropped ${pseudo.join(", ")}: no hook sees pseudo-headers on the edge (read request.method, request.path)` });
+      this.logs.push({ level: 3, message: `[host] dropped ${pseudo.join(", ")}: no hook sees pseudo-headers on the edge (read request.method, request.path, response.status)` });
     }
     this.hostFunctions.setLogs(this.logs);
     this.hostFunctions.setHeadersAndBodies(

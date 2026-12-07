@@ -130,14 +130,15 @@ request goes. The hook itself keeps reading the URL the client asked for.
 | `request.path` | new path; a `?` in the value starts the new query, else the query is kept |
 | `request.query` | new query |
 | `request.url` | an absolute URL: its scheme, host, path and query. Anything else: ignored |
-| `request.host` | upstream `http://<host>` (or the value, when it starts with `http://` / `https://`); path and query kept |
+| `request.host` | upstream `http://<host>` (or the value, when it starts with `http://` / `https://`); path and query kept. Not a host (empty, a bad port): ignored |
 
 - After a path or query write the request goes on as usual. The later hooks read the new path and
   query: `request.url` there is scheme, client host and path, without the query.
 - After a `request.url` or `request.host` write nginx sends the request to that upstream itself:
   `onRequestBody`, `onResponseHeaders` and `onResponseBody` do not run, any declared origin is
   bypassed, and the upstream gets the client's `Host` header. An upstream that routes by `Host`
-  can then fail, as it does on the edge.
+  can then fail, as it does on the edge. A resource reports the response as a URL (or built-in)
+  origin, and a failed fetch returns only onRequestHeaders.
 
 With a declared origin (a config `origin` or a resource), the path and query go to the origin's host
 ([Origins](#origins)).
@@ -211,7 +212,9 @@ not added **[D19]**: set them by hand if an app reads them.
 
 - No hook sees `:method`, `:path`, `:authority` or `:scheme`: on the edge every read is `NotFound`
   in all four hooks (measured). Every entry point drops a pseudo-header a fixture or caller gives,
-  before the hooks, and logs it. Apps read `request.method`, `request.path` etc. instead.
+  before the hooks, and logs it. The response map is the upstream's own headers, so a `:status` a
+  caller puts there is dropped too. Apps read `request.method`, `request.path`, `response.status`
+  etc. instead.
 - Pseudo-headers are stripped before any outgoing HTTP/1.1 call: the origin fetch, an HTTP-app
   origin and `proxy_http_call`.
 
