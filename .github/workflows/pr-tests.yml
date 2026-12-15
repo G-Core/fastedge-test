@@ -38,8 +38,3 @@ jobs:
 
       - name: Run tests
         run: pnpm test
-
-  fossa:
-    uses: ./.github/workflows/fossa.yaml
-    secrets:
-      FOSSA_PUB_API_KEY: ${{ secrets.FOSSA_PUB_API_KEY }}
