@@ -172,8 +172,8 @@ Header maps keep every entry in order, duplicates included; names are lowercased
 | Call | Behaviour |
 |---|---|
 | `add` | appends a separate entry each time (no comma-joining) |
-| `replace` | removes every entry for the name, then adds one |
-| `remove` | removes every entry for the name; absent is a no-op |
+| `replace` | removes every entry for the name, then adds one. In `onRequestHeaders` a header the client did not send never reaches the origin on the edge **[D21]** |
+| `remove` | removes every entry for the name; absent is a no-op. In `onRequestHeaders` the edge still forwards the name to the origin, empty **[D20]** |
 | `get` | first entry; **missing or empty value → `NotFound`** (Rust SDK `None`; AS `""`) |
 | `get_pairs` | every entry; a client header with an empty value is listed with `""` |
 | `get_size` | number of entries, not of unique names |
@@ -593,3 +593,5 @@ closes one updates this table.
 | D17 | Trap in a single app | 531 with `interrupt_on_error`, else the request goes on | the run ends with an error, no response |
 | D18 | Origin unreachable | the CDN answers with its own error status | status 0, `Fetch Failed`, error text as body; response hooks do not run |
 | D19 | Edge-only request headers | `X-CDN-*`, `CDN-Loop`, `X-TCPINFO-RTT`, `traceparent`, `sec-fetch-*`, … | not added; set them by hand |
+| D20 | Request header removed in `onRequestHeaders` | the origin gets the header with an empty value (nginx keeps the entry); hooks read it as missing | the origin does not get it |
+| D21 | Request header set in `onRequestHeaders` that the client did not send | hooks read it back, but nginx never adds it: the origin and later hooks do not get it | the origin and later hooks get it |
