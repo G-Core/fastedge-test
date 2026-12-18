@@ -98,7 +98,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           CI: true
         run: |
-          out=$(pnpm dlx semantic-release@25 --dry-run --plugins @semantic-release/commit-analyzer 2>&1) || { echo "$out"; exit 1; }
+          out=$(pnpm exec semantic-release --dry-run --plugins @semantic-release/commit-analyzer 2>&1) || { echo "$out"; exit 1; }
           echo "$out"
           echo "version=$(echo "$out" | sed -n 's/.*The next release version is \([0-9][0-9A-Za-z.+-]*\).*/\1/p' | tail -1)" >> "$GITHUB_OUTPUT"
 
@@ -136,4 +136,4 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           CI: true
           DRY_RUN_FLAG: ${{ steps.dry_run.outputs.dry_run }}
-        run: pnpm dlx semantic-release@25 $DRY_RUN_FLAG
+        run: pnpm exec semantic-release $DRY_RUN_FLAG
