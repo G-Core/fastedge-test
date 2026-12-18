@@ -22,6 +22,9 @@ on:
         required: true
         default: "true"
 
+permissions:
+  contents: read
+
 jobs:
   # Github Actions do not allow regex validation for numbers in *.*.x branch names
   validate_branch_name:

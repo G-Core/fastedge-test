@@ -9,6 +9,9 @@ on:
         type: string
         default: "latest"
 
+permissions:
+  contents: read
+
 jobs:
   determine-cli-version:
     runs-on: [self-hosted, ubuntu-22-04, regular]
