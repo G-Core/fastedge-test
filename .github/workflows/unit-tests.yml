@@ -23,9 +23,8 @@ jobs:
         uses: ./.github/setup-node
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          target: wasm32-wasip1,wasm32-wasip2
+        # The version, targets and profile come from rust-toolchain.toml.
+        run: rustup toolchain install
 
       - name: Setup FastEdge Run CLI
         uses: ./.github/setup-fastedge-cli
