@@ -11,6 +11,9 @@ on:
       - examples/**
       - docs/**
 
+permissions:
+  contents: read
+
 jobs:
   check-sync:
     runs-on: ubuntu-latest
