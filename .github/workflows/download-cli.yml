@@ -20,14 +20,20 @@ jobs:
     steps:
       - name: Determine version
         id: determine-version
+        env:
+          CLI_VERSION: ${{ inputs.cli_version }}
         run: |
-          if [ "${{ inputs.cli_version }}" == "latest" ] || [ -z "${{ inputs.cli_version }}" ]; then
+          if [ "$CLI_VERSION" == "latest" ] || [ -z "$CLI_VERSION" ]; then
             echo "Fetching latest release version..."
             LATEST_VERSION=$(curl -fsSL https://api.github.com/repos/G-Core/FastEdge-lib/releases/latest | jq -r .tag_name)
             echo "Latest version is $LATEST_VERSION"
             echo "version=$LATEST_VERSION"  >> $GITHUB_OUTPUT
           else
-            echo "version=${{ inputs.cli_version }}" >> $GITHUB_OUTPUT
+            if [[ ! "$CLI_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "Invalid CLI version: $CLI_VERSION"
+              exit 1
+            fi
+            echo "version=$CLI_VERSION" >> $GITHUB_OUTPUT
           fi
 
   download-and-verify:
@@ -57,8 +63,10 @@ jobs:
 
       - name: Use version from determine-cli-version job
         id: used-cli-version
+        env:
+          CLI_VERSION: ${{ needs.determine-cli-version.outputs.version }}
         run: |
-          echo "VERSION=${{ needs.determine-cli-version.outputs.version }}" >> $GITHUB_ENV
+          echo "VERSION=$CLI_VERSION" >> $GITHUB_ENV
 
       - name: Download FastEdge-lib assets
         run: |

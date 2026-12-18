@@ -22,9 +22,11 @@ jobs:
 
       - name: Fetch latest FastEdge-lib release
         id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           LATEST=$(curl -fsSL \
-            -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Authorization: Bearer $GH_TOKEN" \
             https://api.github.com/repos/G-Core/FastEdge-lib/releases/latest \
             | jq -r .tag_name)
           if [ -z "$LATEST" ] || [ "$LATEST" = "null" ]; then
@@ -35,9 +37,10 @@ jobs:
 
       - name: Check for drift
         id: drift
+        env:
+          PINNED: ${{ steps.pinned.outputs.version }}
+          LATEST: ${{ steps.latest.outputs.version }}
         run: |
-          PINNED="${{ steps.pinned.outputs.version }}"
-          LATEST="${{ steps.latest.outputs.version }}"
           if [ "$PINNED" = "$LATEST" ]; then
             echo "No drift: already pinned to $PINNED"
             echo "has_drift=false" >> $GITHUB_OUTPUT
