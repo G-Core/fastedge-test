@@ -117,8 +117,10 @@ jobs:
 
       - name: Dry Run Status
         id: dry_run
+        env:
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
         run: |
-          if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+          if [[ "$DRY_RUN_INPUT" == "true" ]]; then
             echo "Running NPM release in dry-run mode"
             echo "dry_run=--dry-run" >> $GITHUB_OUTPUT
           else
@@ -133,4 +135,5 @@ jobs:
           # tag triggers create-release.yml (GITHUB_TOKEN cannot trigger other workflows)
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           CI: true
-        run: pnpm dlx semantic-release@25 ${{ steps.dry_run.outputs.dry_run }}
+          DRY_RUN_FLAG: ${{ steps.dry_run.outputs.dry_run }}
+        run: pnpm dlx semantic-release@25 $DRY_RUN_FLAG
