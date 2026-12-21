@@ -489,7 +489,9 @@ with `RUST_LOG=info` and, when stores are on, `FASTEDGE_STORES_SERVICE=<url>,<to
 runner checks its leaf files do not link outside it, because `fastedge-run` reads them itself.
 
 **Ports:** dynamic ports come from `PortManager` (8100-8199, round robin, each checked free at
-the OS level, since several processes may each have a pool). `httpPort` pins a port: a busy pinned
+the OS level, since several processes may each have a pool). The check and `fastedge-run`'s bind are
+not atomic: when another process takes the port in between, `fastedge-run` exits with "Address already
+in use" and `spawnServer()` retries on the next free port (5 attempts in all). `httpPort` pins a port: a busy pinned
 port fails the load (no fallback; the point is a stable address), and a pinned port is never added
 to or released into the pool. The UI sends `httpPort` in the `/api/load` body; the server does not
 read it from a config file, because the UI can load any `*.test.json`.
