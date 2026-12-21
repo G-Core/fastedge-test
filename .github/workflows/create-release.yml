@@ -4,13 +4,20 @@ on:
   push:
     tags:
       - "v[0-9]+.*"
+  # npm-release.yml calls this after semantic-release tags a release: a tag pushed with the job's
+  # GITHUB_TOKEN does not start workflows, so the push trigger above only covers a hand-pushed tag.
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v1.2.3"
+        required: true
+        type: string
 
 permissions:
   contents: write # Required to create releases and push tags
 
 jobs:
   check_tags:
-    # runs-on: [self-hosted, ubuntu-22-04, regular]
     runs-on: ubuntu-latest
     outputs:
       has_release_tag: ${{ steps.determine-tag.outputs.has_tag }}
@@ -18,11 +25,14 @@ jobs:
     steps:
       - name: Checkout this repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Validate release tag
         id: determine-tag
+        env:
+          TAG_VERSION: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG_VERSION=${GITHUB_REF#refs/tags/}
           if [[ ! "$TAG_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]]; then
             echo "Invalid tag format: $TAG_VERSION"
             exit 1
@@ -37,12 +47,17 @@ jobs:
     steps:
       - name: Checkout this repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Read pinned CLI version
         id: read
         run: echo "cli_version=$(cat .fastedge-cli-version)" >> $GITHUB_OUTPUT
 
+  # Called from npm-release.yml (inputs.tag set), the run has already tested this commit and
+  # uploaded the fastedge-run artifacts; uploading them again under the same names would fail.
   test_release:
     needs: [check_tags, read_cli_version]
+    if: ${{ !inputs.tag }}
     uses: ./.github/workflows/unit-tests.yml
     with:
       cli_version: ${{ needs.read_cli_version.outputs.cli_version }}
@@ -50,17 +65,20 @@ jobs:
   download_fastedge_cli:
     uses: ./.github/workflows/download-cli.yml
     needs: [check_tags, test_release, read_cli_version]
-    if: ${{ needs.check_tags.outputs.has_release_tag == 'true' }}
+    if: ${{ !inputs.tag && needs.check_tags.outputs.has_release_tag == 'true' }}
     with:
       cli_version: ${{ needs.read_cli_version.outputs.cli_version }}
 
   build_debugger:
-    runs-on: [self-hosted, ubuntu-22-04, regular]
+    runs-on: ubuntu-latest
     needs: ["check_tags", "download_fastedge_cli"]
-    if: ${{ needs.check_tags.outputs.has_release_tag == 'true' }}
+    # Runs after download_fastedge_cli succeeded, or after it was skipped on the called path.
+    if: ${{ !failure() && !cancelled() && needs.check_tags.outputs.has_release_tag == 'true' }}
     steps:
       - name: Checkout this repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Node Environment
         uses: ./.github/setup-node
@@ -70,8 +88,10 @@ jobs:
 
       - name: Build Debugger code
         # The tag's package.json is not bumped (semantic-release publishes the version to npm only).
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          FASTEDGE_TEST_VERSION="${GITHUB_REF_NAME#v}" pnpm run build
+          FASTEDGE_TEST_VERSION="${TAG#v}" pnpm run build
 
       - name: Zip Debugger distribution
         run: |
@@ -90,7 +110,7 @@ jobs:
       - name: Upload release archive
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: |
             ${{ env.ASSET }}
             ${{ env.ASSET_SUM }}

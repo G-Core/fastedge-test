@@ -75,6 +75,8 @@ jobs:
       issues: write
       pull-requests: write
       id-token: write # For npm provenance (Trusted Publishing)
+    outputs:
+      tag: ${{ steps.released.outputs.tag }}
 
     steps:
       - name: Checkout repository
@@ -95,7 +97,7 @@ jobs:
       - name: Next release version
         id: next_version
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           CI: true
         run: |
           out=$(pnpm exec semantic-release --dry-run --plugins @semantic-release/commit-analyzer 2>&1) || { echo "$out"; exit 1; }
@@ -130,10 +132,30 @@ jobs:
 
       - name: Semantic Release
         env:
-          # NPM_TOKEN is not set as we are using NPM's Trusted Publishing with OIDC
-          # GH_RELEASE_TOKEN (PAT) is used instead of GITHUB_TOKEN so the created
-          # tag triggers create-release.yml (GITHUB_TOKEN cannot trigger other workflows)
-          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          # NPM_TOKEN is not set as we are using NPM's Trusted Publishing with OIDC.
+          # The job token creates the tag and GitHub release; the debugger assets are
+          # added by the github_release job below.
+          GITHUB_TOKEN: ${{ github.token }}
           CI: true
           DRY_RUN_FLAG: ${{ steps.dry_run.outputs.dry_run }}
         run: pnpm exec semantic-release $DRY_RUN_FLAG
+
+      # The tag exists only if semantic-release published (not a dry run, something to release).
+      - name: Released tag
+        id: released
+        env:
+          VERSION: ${{ steps.next_version.outputs.version }}
+        run: |
+          if [ -n "$VERSION" ] && git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          fi
+
+  # A tag pushed with the job token does not start create-release.yml, so call it here.
+  github_release:
+    needs: npm_release
+    if: needs.npm_release.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/create-release.yml
+    with:
+      tag: ${{ needs.npm_release.outputs.tag }}
