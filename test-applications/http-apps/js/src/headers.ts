@@ -6,7 +6,7 @@ async function eventHandler(event: FetchEvent): Promise<Response> {
   const customEnvVariable = getEnv("MY_CUSTOM_ENV_VAR");
 
   const responseHeaders = new Headers(request.headers);
-  responseHeaders.set("my-custom-header", customEnvVariable);
+  responseHeaders.set("my-custom-header", customEnvVariable ?? "");
 
   return new Response("Returned all headers with a custom header added", {
     headers: responseHeaders,
