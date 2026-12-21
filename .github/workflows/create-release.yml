@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
 
@@ -46,7 +46,7 @@ jobs:
       cli_version: ${{ steps.read.outputs.cli_version }}
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
       - name: Read pinned CLI version
@@ -76,7 +76,7 @@ jobs:
     if: ${{ !failure() && !cancelled() && needs.check_tags.outputs.has_release_tag == 'true' }}
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
 
@@ -108,7 +108,7 @@ jobs:
           echo "ASSET_SUM=release/fastedge-debugger.zip.sha256" >> $GITHUB_ENV
 
       - name: Upload release archive
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: |
