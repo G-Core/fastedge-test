@@ -1,0 +1,7 @@
+# Rust for every Rust app in this repo. CI installs it with `rustup toolchain install`, so a
+# release of Rust never changes what the tests build. The CDN apps carry their own, nearer pin.
+# Bump here (and in test-applications/cdn-apps/rust) when the toolchain should move.
+[toolchain]
+channel = "1.99.0"
+targets = ["wasm32-wasip1", "wasm32-wasip2"]
+profile = "minimal"

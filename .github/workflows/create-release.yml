@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Validate release tag
         id: determine-tag
@@ -36,7 +36,7 @@ jobs:
       cli_version: ${{ steps.read.outputs.cli_version }}
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Read pinned CLI version
         id: read
         run: echo "cli_version=$(cat .fastedge-cli-version)" >> $GITHUB_OUTPUT
@@ -60,7 +60,7 @@ jobs:
     if: ${{ needs.check_tags.outputs.has_release_tag == 'true' }}
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Setup Node Environment
         uses: ./.github/setup-node
@@ -88,7 +88,7 @@ jobs:
           echo "ASSET_SUM=release/fastedge-debugger.zip.sha256" >> $GITHUB_ENV
 
       - name: Upload release archive
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ github.ref_name }}
           files: |

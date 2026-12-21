@@ -22,13 +22,16 @@ on:
         required: true
         default: "true"
 
+permissions:
+  contents: read
+
 jobs:
   # Github Actions do not allow regex validation for numbers in *.*.x branch names
   validate_branch_name:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Validate branch name
         run: |
@@ -46,7 +49,7 @@ jobs:
       cli_version: ${{ steps.read.outputs.cli_version }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Read pinned CLI version
         id: read
         run: echo "cli_version=$(cat .fastedge-cli-version)" >> $GITHUB_OUTPUT
@@ -75,7 +78,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -95,7 +98,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           CI: true
         run: |
-          out=$(pnpm dlx semantic-release@25 --dry-run --plugins @semantic-release/commit-analyzer 2>&1) || { echo "$out"; exit 1; }
+          out=$(pnpm exec semantic-release --dry-run --plugins @semantic-release/commit-analyzer 2>&1) || { echo "$out"; exit 1; }
           echo "$out"
           echo "version=$(echo "$out" | sed -n 's/.*The next release version is \([0-9][0-9A-Za-z.+-]*\).*/\1/p' | tail -1)" >> "$GITHUB_OUTPUT"
 
@@ -114,8 +117,10 @@ jobs:
 
       - name: Dry Run Status
         id: dry_run
+        env:
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
         run: |
-          if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+          if [[ "$DRY_RUN_INPUT" == "true" ]]; then
             echo "Running NPM release in dry-run mode"
             echo "dry_run=--dry-run" >> $GITHUB_OUTPUT
           else
@@ -130,4 +135,5 @@ jobs:
           # tag triggers create-release.yml (GITHUB_TOKEN cannot trigger other workflows)
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           CI: true
-        run: pnpm dlx semantic-release@25 ${{ steps.dry_run.outputs.dry_run }}
+          DRY_RUN_FLAG: ${{ steps.dry_run.outputs.dry_run }}
+        run: pnpm exec semantic-release $DRY_RUN_FLAG

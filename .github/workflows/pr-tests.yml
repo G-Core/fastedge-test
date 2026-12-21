@@ -4,20 +4,22 @@ on:
   pull_request:
     branches: ["*.*.x", "*.x", "main", "next", "next-major", "beta", "alpha"]
 
+permissions:
+  contents: read
+
 jobs:
   integration-tests:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Setup Node Environment
         uses: ./.github/setup-node
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip1,wasm32-wasip2
+        # The version, targets and profile come from rust-toolchain.toml.
+        run: rustup toolchain install
 
       # Test with the CLI version releases ship (npm-release.yml reads the same file).
       - name: Read pinned CLI version
