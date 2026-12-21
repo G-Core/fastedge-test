@@ -41,6 +41,11 @@ import { httpContextHeaders, withHeaders, type RequestContext } from "./requestC
  * sandboxing. Developers running HTTP-WASM on a cloud VM should be aware that
  * metadata endpoints (169.254.169.254 etc.) are reachable from the module.
  */
+/** Ports tried when another process takes a dynamic port before fastedge-run binds it. */
+const MAX_PORT_ATTEMPTS = 5;
+// fastedge-run's bind error: "Address already in use" on Linux and macOS, os error 10048 on Windows.
+const ADDRESS_IN_USE = /Address already in use|os error 10048/;
+
 export class HttpWasmRunner implements IWasmRunner {
   private process: ChildProcess | null = null;
   private port: number | null = null;
@@ -54,6 +59,8 @@ export class HttpWasmRunner implements IWasmRunner {
   private dotenvPath: string | null = null;
   /** Pinned ports bypass PortManager allocation and must not be released back to it. */
   private isPinnedPort: boolean = false;
+  /** Set when the current process has exited and its stdout and stderr are fully read. */
+  private processClosed: boolean = false;
   /** @deprecated Legacy sync support — remove when #[fastedge::http] is retired */
   private isLegacySync: boolean = false;
 
@@ -147,16 +154,65 @@ export class HttpWasmRunner implements IWasmRunner {
       this.isPinnedPort = false;
     }
 
-    // Build command arguments
-    const wasi_http = !this.isLegacySync;
+    // Remember resolved path so applyDotenv can restart the process
+    this.currentWasmPath = wasmPath;
+
+    await this.spawnServer(true);
+  }
+
+  /**
+   * Spawn fastedge-run on this.port with the current settings and wait until it listens.
+   *
+   * PortManager checks a dynamic port is free, but fastedge-run binds it a moment later, and
+   * every process (each debugger, each test worker) has its own PortManager. When another
+   * process takes the port in between, fastedge-run exits with an address-in-use error;
+   * then, with allowNewPort, move to the next free port and start again. A pinned port fails
+   * instead (no fallback), and so does a restart (the UI keeps the port it was told at load).
+   */
+  private async spawnServer(allowNewPort: boolean): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      // Drop the previous process's logs so waitForServerReady waits for this one.
+      this.logs = [];
+      this.processClosed = false;
+      this.process = spawn(this.cliPath!, this.cliArgs(), {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: this.spawnEnv(),
+      });
+      this.setupLogCapture();
+      this.setupErrorHandlers();
+
+      // Timeout accounts for:
+      // - Large WASM files that take time to compile (10MB+ can take 3-5s)
+      // - WASMs that make downstream HTTP requests on first request (up to 5s)
+      // - Test environments where startup can be slower
+      const timeout =
+        process.env.NODE_ENV === "test" || process.env.VITEST ? 20000 : 10000;
+      try {
+        await this.waitForServerReady(this.port!, timeout);
+        return;
+      } catch (error) {
+        const portTaken = this.logs.some((l) => ADDRESS_IN_USE.test(l.message));
+        if (!allowNewPort || this.isPinnedPort || !portTaken || attempt >= MAX_PORT_ATTEMPTS) {
+          throw error;
+        }
+        this.process = null;
+        const taken = this.port!;
+        this.port = await this.portManager.allocate();
+        this.portManager.release(taken);
+      }
+    }
+  }
+
+  /** fastedge-run's arguments for this.port, the loaded wasm and the dotenv settings. */
+  private cliArgs(): string[] {
     const args = [
       "http",
       "-p",
-      this.port.toString(),
+      String(this.port),
       "-w",
-      wasmPath,
+      this.currentWasmPath!,
       "--wasi-http",
-      String(wasi_http),
+      String(!this.isLegacySync),
     ];
 
     // Add dotenv flag if enabled; pass explicit path when provided so fastedge-run
@@ -178,30 +234,7 @@ export class HttpWasmRunner implements IWasmRunner {
         args.push("--dotenv");
       }
     }
-
-    // Remember resolved path so applyDotenv can restart the process
-    this.currentWasmPath = wasmPath;
-
-    // Spawn process
-    this.process = spawn(this.cliPath, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: this.spawnEnv(),
-    });
-
-    // Setup log capture
-    this.setupLogCapture();
-
-    // Setup error handlers
-    this.setupErrorHandlers();
-
-    // Wait for server to be ready
-    // Timeout accounts for:
-    // - Large WASM files that take time to compile (10MB+ can take 3-5s)
-    // - WASMs that make downstream HTTP requests on first request (up to 5s)
-    // - Test environments where startup can be slower
-    const timeout =
-      process.env.NODE_ENV === "test" || process.env.VITEST ? 20000 : 10000;
-    await this.waitForServerReady(this.port, timeout);
+    return args;
   }
 
   /**
@@ -340,41 +373,7 @@ export class HttpWasmRunner implements IWasmRunner {
     // Kill current process and respawn with updated dotenv flag
     await this.killProcess();
     this.process = null;
-    // Drop the old process's "Listening on" so waitForServerReady waits for the new one.
-    this.logs = [];
-
-    const wasi_http = !this.isLegacySync;
-    const args = [
-      "http",
-      "-p",
-      this.port.toString(),
-      "-w",
-      this.currentWasmPath,
-      "--wasi-http",
-      String(wasi_http),
-    ];
-
-    if (this.dotenvEnabled) {
-      if (this.dotenvPath) {
-        validateDotenvLeafs(this.dotenvPath);
-        args.push("--dotenv", this.dotenvPath);
-      } else {
-        validateDotenvLeafs(process.cwd());
-        args.push("--dotenv");
-      }
-    }
-
-    this.process = spawn(this.cliPath, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: this.spawnEnv(),
-    });
-
-    this.setupLogCapture();
-    this.setupErrorHandlers();
-
-    const timeout =
-      process.env.NODE_ENV === "test" || process.env.VITEST ? 20000 : 10000;
-    await this.waitForServerReady(this.port, timeout);
+    await this.spawnServer(false);
   }
 
   /**
@@ -489,6 +488,12 @@ export class HttpWasmRunner implements IWasmRunner {
   private setupErrorHandlers(): void {
     if (!this.process) return;
 
+    // "exit" can come before the last stderr data; "close" comes after both streams end.
+    const proc = this.process;
+    proc.on("close", () => {
+      if (this.process === proc) this.processClosed = true;
+    });
+
     this.process.on("error", (error) => {
       this.logs.push({
         level: 4,
@@ -527,15 +532,20 @@ export class HttpWasmRunner implements IWasmRunner {
     const startTime = Date.now();
     return new Promise((resolve, reject) => {
       const check = () => {
-        if (this.process && this.process.exitCode !== null) {
+        // Exited: wait for "close", so its error message (stderr) is in the logs.
+        if (this.process && this.process.exitCode !== null && this.processClosed) {
+          const output = this.logs.map((l) => l.message).join("\n");
           return reject(
             new Error(
-              `FastEdge-run process exited with code ${this.process.exitCode} before server started`,
+              `FastEdge-run process exited with code ${this.process.exitCode} before server started` +
+                (output ? `:\n${output}` : ""),
             ),
           );
         }
 
-        if (this.logs.some((l) => l.message.includes("Listening on"))) {
+        // An exited process is never ready, even if it logged "Listening on" first.
+        const exited = this.process !== null && this.process.exitCode !== null;
+        if (!exited && this.logs.some((l) => l.message.includes("Listening on"))) {
           return resolve();
         }
 
