@@ -18,7 +18,6 @@ permissions:
 
 jobs:
   check_tags:
-    # runs-on: [self-hosted, ubuntu-22-04, regular]
     runs-on: ubuntu-latest
     outputs:
       has_release_tag: ${{ steps.determine-tag.outputs.has_tag }}
@@ -71,7 +70,7 @@ jobs:
       cli_version: ${{ needs.read_cli_version.outputs.cli_version }}
 
   build_debugger:
-    runs-on: [self-hosted, ubuntu-22-04, regular]
+    runs-on: ubuntu-latest
     needs: ["check_tags", "download_fastedge_cli"]
     # Runs after download_fastedge_cli succeeded, or after it was skipped on the called path.
     if: ${{ !failure() && !cancelled() && needs.check_tags.outputs.has_release_tag == 'true' }}
