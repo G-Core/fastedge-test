@@ -4,7 +4,7 @@
  * PortManager checks a port is free, then fastedge-run binds it a moment later.
  * Every process (each test worker, each debugger) has its own PortManager, so
  * another process can take the port in between; fastedge-run then exits with
- * "Address already in use". The runner must move to another port, and when it
+ * an address-in-use error. The runner must move to another port, and when it
  * cannot start, its error must say what fastedge-run reported.
  */
 
@@ -68,6 +68,6 @@ describeFn('HTTP WASM - dynamic port taken before fastedge-run binds it', () => 
     await takePort();
     runner = new HttpWasmRunner(new RacingPortManager(Infinity), false);
 
-    await expect(runner.load(wasmPath)).rejects.toThrow(/Address already in use/);
+    await expect(runner.load(wasmPath)).rejects.toThrow(/Address already in use|os error 10048/);
   }, 60000);
 });

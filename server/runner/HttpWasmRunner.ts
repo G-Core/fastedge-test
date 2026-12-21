@@ -43,6 +43,8 @@ import { httpContextHeaders, withHeaders, type RequestContext } from "./requestC
  */
 /** Ports tried when another process takes a dynamic port before fastedge-run binds it. */
 const MAX_PORT_ATTEMPTS = 5;
+// fastedge-run's bind error: "Address already in use" on Linux and macOS, os error 10048 on Windows.
+const ADDRESS_IN_USE = /Address already in use|os error 10048/;
 
 export class HttpWasmRunner implements IWasmRunner {
   private process: ChildProcess | null = null;
@@ -163,7 +165,7 @@ export class HttpWasmRunner implements IWasmRunner {
    *
    * PortManager checks a dynamic port is free, but fastedge-run binds it a moment later, and
    * every process (each debugger, each test worker) has its own PortManager. When another
-   * process takes the port in between, fastedge-run exits with "Address already in use";
+   * process takes the port in between, fastedge-run exits with an address-in-use error;
    * then, with allowNewPort, move to the next free port and start again. A pinned port fails
    * instead (no fallback), and so does a restart (the UI keeps the port it was told at load).
    */
@@ -189,7 +191,7 @@ export class HttpWasmRunner implements IWasmRunner {
         await this.waitForServerReady(this.port!, timeout);
         return;
       } catch (error) {
-        const portTaken = this.logs.some((l) => l.message.includes("Address already in use"));
+        const portTaken = this.logs.some((l) => ADDRESS_IN_USE.test(l.message));
         if (!allowNewPort || this.isPinnedPort || !portTaken || attempt >= MAX_PORT_ATTEMPTS) {
           throw error;
         }
